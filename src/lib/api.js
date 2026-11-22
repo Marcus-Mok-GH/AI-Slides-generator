@@ -409,6 +409,27 @@ export async function loadSharedDeck(id) {
 }
 
 /**
+ * Three-slide preview of a signed-out visitor's own brief. Public on purpose:
+ * the landing page's "Build my deck" button spends this instead of sending the
+ * visitor to an account form before they have seen the AI write anything.
+ */
+export async function buildDemoDeck(prompt) {
+  const res = await fetch('/api/demo/deck', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt }),
+  })
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok || !data?.deck) {
+    const err = new Error(data?.error || 'The preview is unavailable right now.')
+    err.code = data?.code || null
+    err.status = res.status
+    throw err
+  }
+  return data.deck
+}
+
+/**
  * Public gallery: decks whose owners opted them in. No auth header, no
  * session — this is what the landing page shows to visitors.
  */

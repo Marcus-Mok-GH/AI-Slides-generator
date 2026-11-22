@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { deckCostCents, NEW_USER_CENTS, FREE_DECK_COUNT } from '../lib/pricing.js'
 import { SampleDeckCard, SampleDeckViewer, SAMPLE_DECKS } from './SampleDeck.jsx'
+import DemoDeckBuild from './DemoDeckBuild.jsx'
 import DeckGallery from './DeckGallery.jsx'
 import { loadGalleryDecks } from '../lib/api.js'
 import useTheme from '../lib/useTheme.js'
@@ -189,6 +190,8 @@ function useGalleryDecks() {
 export default function LandingPage() {
   const { mode, cycle } = useTheme()
   const [idea, setIdea] = useState('')
+  // The brief the hero form asked for a preview of. Empty means no overlay.
+  const [demoPrompt, setDemoPrompt] = useState('')
   const [showSample, setShowSample] = useState(false)
   // Which example deck the viewer opens on. The landing page offers all of
   // them, because the one deck a visitor needs to see is their own kind.
@@ -213,7 +216,11 @@ export default function LandingPage() {
       ideaRef.current?.focus()
       return
     }
-    startWithIdea(idea)
+    // Build a preview of their own brief before asking for anything. The
+    // account comes after they have seen the AI write for their topic, not
+    // before; a failed preview falls back to the sign-up handoff inside the
+    // overlay.
+    setDemoPrompt(idea.trim())
   }
 
   function openSample(deckIndex = 0) {
@@ -357,7 +364,7 @@ export default function LandingPage() {
               >
                 {ideaNudge
                   ? 'Tell us what you are presenting first — or tap an example.'
-                  : 'Free to start · saves to your account'}
+                  : 'Free preview · no account needed'}
               </span>
               <button type="submit" className="lp-btn lp-btn--primary">
                 Build my deck
@@ -549,6 +556,19 @@ export default function LandingPage() {
           © {new Date().getFullYear()} SlideAI
         </div>
       </footer>
+
+      {demoPrompt ? (
+        <DemoDeckBuild
+          prompt={demoPrompt}
+          onClose={() => setDemoPrompt('')}
+          onSignUp={(prompt) => {
+            // Same handoff the sign-up screens already understand: the brief
+            // is queued and, once the account exists, the full deck builds.
+            setDemoPrompt('')
+            startWithIdea(prompt || demoPrompt)
+          }}
+        />
+      ) : null}
 
       {showSample ? (
         <SampleDeckViewer

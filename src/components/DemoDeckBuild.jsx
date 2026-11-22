@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState } from 'react'
+import { buildDemoDeck } from '../lib/api.js'
+import { SampleDeckViewer } from './SampleDeck.jsx'
+import './DemoDeckBuild.css'
+
+/**
+ * The signed-out preview.
+ *
+ * A visitor's first ask is never "let me make an account" — it is "will this
+ * write something good for MY topic?". This overlay answers that with three
+ * real slides of their own brief before any account exists, using the same
+ * generator and the same renderer as the studio. Nothing is saved and no
+ * credits are spent; the deck lives in this tab.
+ *
+ * Every failure path falls back to the funnel that existed before: the CTA
+ * carries the same brief into sign-up, which still auto-builds the full deck.
+ */
+
+const STAGES = [
+  'Reading your brief…',
+  'Writing slide by slide…',
+  'Choosing a layout for each point…',
+  'Setting type and colour…',
+]
+
+export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
+  const [state, setState] = useState('building') // building | error | ready
+  const [error, setError] = useState('')
+  const [deck, setDeck] = useState(null)
+  const [stage, setStage] = useState(0)
+  const [attempt, setAttempt] = useState(0)
+  // `onClose` is an inline callback in the landing page, so it changes identity
+  // whenever that screen re-renders (gallery, activity line). Keeping it in a
+  // ref means the scroll lock below is not torn down and re-taken mid-preview,
+  // which would capture "hidden" as the value to restore and leave the landing
+  // page unscrollable after closing.
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  // The overlay owns the page while it is up; once the deck is ready the
+  // viewer swaps in and takes the same lock over.
+  useEffect(() => {
+    if (state === 'ready') return undefined
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    function onKey(e) {
+      if (e.key === 'Escape') onCloseRef.current?.()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => {
+      document.body.style.overflow = previousOverflow
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [state])
+
+  // A three-slide build has no progress events of its own, so the copy moves
+  // through the phases the generator actually goes through instead of showing
+  // a frozen spinner for half a minute.
+  useEffect(() => {
+    if (state !== 'building') return undefined
+    setStage(0)
+    const timers = [
+      window.setTimeout(() => setStage(1), 4500),
+      window.setTimeout(() => setStage(2), 13000),
+      window.setTimeout(() => setStage(3), 24000),
+    ]
+    return () => timers.forEach((id) => window.clearTimeout(id))
+  }, [state, attempt])
+
+  useEffect(() => {
+    let alive = true
+    setState('building')
+    setError('')
+    setDeck(null)
+
+    ;(async () => {
+      try {
+        const built = await buildDemoDeck(prompt)
+        if (!alive) return
+        if (!built?.slides?.length) throw new Error('The preview came back empty.')
+        // Carry the brief onto the deck so the viewer's CTA can hand it to
+        // sign-up unchanged.
+        setDeck({ ...built, prompt })
+        setState('ready')
+      } catch (err) {
+        if (!alive) return
+        setError(err?.message || 'We could not build that preview.')
+        setState('error')
+      }
+    })()
+
+    return () => {
+      alive = false
+    }
+  }, [prompt, attempt])
+
+  if (state === 'ready' && deck) {
+    return (
+      <SampleDeckViewer
+        decks={[deck]}
+        tag="Your preview"
+        ctaLabel="Build the full deck — free"
+        note="Your first three slides, written from your brief. The full deck adds the rest, plus speaker notes, export and sharing."
+        initialDeck={0}
+        onClose={onClose}
+        onSignIn={() => onSignUp?.(prompt)}
+      />
+    )
+  }
+
+  return (
+    <div
+      className="demo"
+      role="dialog"
+      aria-modal="true"
+      aria-label={state === 'error' ? 'Preview unavailable' : 'Building your preview'}
+    >
+      <div className="demo-card">
+        <div className="demo-head">
+          <span className="demo-brand">
+            <span className="demo-mark">S</span>
+            <span className="demo-brand-name">
+              slide<b>ai</b>
+            </span>
+          </span>
+          <button
+            type="button"
+            className="demo-close"
+            onClick={onClose}
+            aria-label="Close preview"
+          >
+            ✕
+          </button>
+        </div>
+
+        <p className="demo-kicker">Free preview · no account</p>
+        <h2 className="demo-title">
+          {state === 'error' ? 'That preview didn’t build.' : 'Building your first three slides.'}
+        </h2>
+        <blockquote className="demo-brief">{prompt}</blockquote>
+
+        {state === 'error' ? (
+          <>
+            <p className="demo-error">{error}</p>
+            <div className="demo-actions">
+              <button
+                type="button"
+                className="demo-btn demo-btn--primary"
+                onClick={() => setAttempt((n) => n + 1)}
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                className="demo-btn"
+                onClick={() => onSignUp?.(prompt)}
+              >
+                Create a free account
+              </button>
+            </div>
+            <p className="demo-fine">
+              New accounts start with $5 of credits — no card, and your brief is already saved.
+            </p>
+          </>
+        ) : (
+          <>
+            <div className="demo-frames" aria-hidden>
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  className="demo-frame"
+                  style={{ animationDelay: `${i * 0.22}s` }}
+                />
+              ))}
+            </div>
+
+            <p className="demo-status" role="status" aria-live="polite">
+              <span className="demo-spinner" aria-hidden />
+              {STAGES[stage]}
+            </p>
+
+            <div className="demo-actions">
+              <button
+                type="button"
+                className="demo-btn demo-btn--quiet"
+                onClick={() => onSignUp?.(prompt)}
+              >
+                Skip the wait — create a free account
+              </button>
+            </div>
+            <p className="demo-fine">
+              About twenty seconds. Nothing is saved until you sign up, and nothing is charged.
+            </p>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}

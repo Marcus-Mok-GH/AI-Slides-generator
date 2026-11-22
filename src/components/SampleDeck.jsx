@@ -414,15 +414,30 @@ export function SampleDeckCard({ onOpen }) {
  * are the part of the product a screenshot can never show, so they are one
  * button away instead of being described in a feature list.
  */
-export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
+export function SampleDeckViewer({
+  onClose,
+  onSignIn,
+  initialDeck = 0,
+  // The signed-out preview reuses this viewer for a deck the visitor just
+  // generated, so the deck list and its labels are props, not the built-ins.
+  decks = SAMPLE_DECKS,
+  tag = 'Sample deck',
+  ctaLabel = 'Make one like this — free',
+  note = 'Generated from a single prompt — layout, copy, chart and speaker notes included.',
+}) {
   const [deckIndex, setDeckIndex] = useState(() => {
     const i = Number(initialDeck) || 0
-    return i >= 0 && i < SAMPLE_DECKS.length ? i : 0
+    return i >= 0 && i < decks.length ? i : 0
   })
   const [index, setIndex] = useState(0)
   const [notesOpen, setNotesOpen] = useState(false)
   const closeRef = useRef(null)
-  const deck = SAMPLE_DECKS[deckIndex]
+  // Same reason as the preview overlay: the parent passes an inline onClose,
+  // and a parent re-render must not re-run the scroll-lock effect (which would
+  // restore the locked value instead of the original one on close).
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+  const deck = decks[deckIndex] || decks[0]
   const slideCount = deck.slides.length
   const slide = deck.slides[index]
 
@@ -443,7 +458,7 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
     function onKeyDown(e) {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onClose()
+        onCloseRef.current?.()
       } else if (e.key === 'ArrowRight') {
         e.preventDefault()
         go(1)
@@ -461,7 +476,7 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
       window.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
     }
-  }, [onClose, slideCount])
+  }, [slideCount])
 
   return (
     <div
@@ -474,7 +489,7 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
         <div className="sample-viewer-brand">
           <span className="sample-viewer-mark">S</span>
           <span className="sample-viewer-name">slide<b>ai</b></span>
-          <span className="sample-viewer-tag">Sample deck</span>
+          <span className="sample-viewer-tag">{tag}</span>
         </div>
         <button
           ref={closeRef}
@@ -487,21 +502,23 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
         </button>
       </header>
 
-      <div className="sample-viewer-decks" role="tablist" aria-label="Example decks">
-        {SAMPLE_DECKS.map((option, i) => (
-          <button
-            key={option.id}
-            type="button"
-            role="tab"
-            aria-selected={i === deckIndex}
-            className={`sample-deck-tab ${i === deckIndex ? 'is-on' : ''}`}
-            onClick={() => chooseDeck(i)}
-            title={option.title}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
+      {decks.length > 1 ? (
+        <div className="sample-viewer-decks" role="tablist" aria-label="Example decks">
+          {decks.map((option, i) => (
+            <button
+              key={option.id || option.title || i}
+              type="button"
+              role="tab"
+              aria-selected={i === deckIndex}
+              className={`sample-deck-tab ${i === deckIndex ? 'is-on' : ''}`}
+              onClick={() => chooseDeck(i)}
+              title={option.title}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
       <div className="sample-viewer-stage">
         <div className="sample-viewer-canvas">
@@ -555,9 +572,7 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
           </button>
         </div>
 
-        <p className="sample-viewer-note">
-          Generated from a single prompt — layout, copy, chart and speaker notes included.
-        </p>
+        <p className="sample-viewer-note">{note}</p>
 
         {/* The deck on screen doubles as the visitor's first prompt: carrying
             it into sign-up means they land on a filled-in brief instead of an
@@ -567,7 +582,7 @@ export function SampleDeckViewer({ onClose, onSignIn, initialDeck = 0 }) {
           className="sample-viewer-cta"
           onClick={() => onSignIn?.(deck.prompt)}
         >
-          Make one like this — free
+          {ctaLabel}
         </button>
       </div>
     </div>

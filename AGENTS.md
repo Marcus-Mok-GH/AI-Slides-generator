@@ -89,6 +89,14 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   to `/share/{id}`. `POST /api/decks/:id/publish` flips the flag, owner-scoped.
   A share link alone never lists a deck, and both the section and the nav link
   disappear when the list is empty or the database is unavailable.
+- **Signed-out preview**: the landing hero's "Build my deck" builds three real slides of the
+  visitor's own brief *before* any account exists (`POST /api/demo/deck`, registered
+  before the auth guard, no DB write, no credits, three slides regardless of the
+  requested length, per-IP + daily caps via `DEMO_PER_IP_CAP` / `DEMO_DAILY_CAP`,
+  `DEMO_DAILY_CAP=0` pauses it). `DemoDeckBuild.jsx` owns the loading/error overlay
+  and hands the finished deck to `SampleDeckViewer` (`decks` / `tag` / `ctaLabel` /
+  `note` props). Every failure falls back to the old handoff: the brief stays queued
+  and sign-up auto-builds the full deck. Nothing is saved, so a preview has no id.
 - **Queued deck idea**: `LoginPage` stores the visitor's optional "What are you presenting?" text in
   `localStorage` under `slideai:queuedPrompt`; the mount effect in `src/App.jsx` hands it to
   `HomePage`'s imperative `applyPrompt` and only clears the key once the composer has taken the text. Do not clear it before applying — that effect runs twice under StrictMode.

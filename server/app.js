@@ -168,6 +168,150 @@ app.get('/api/gallery', async (_req, res) => {
   }
 })
 
+/* ────────────────────── Public deck preview ────────────────────── */
+
+/**
+ * POST /api/demo/deck — one preview deck for a visitor with no account.
+ *
+ * The site's whole funnel used to be: type a sentence → create an account →
+ * spend credits → see whether the AI writes anything good. That asks for the
+ * biggest commitment at the moment of least confidence, so the hero's "Build
+ * my deck" now spends this instead: three real slides of the visitor's own
+ * brief, written and laid out by the same generator and saved nowhere.
+ *
+ * Deliberately cheap and deliberately capped:
+ *  - three slides, never the requested length, so a preview costs a fraction
+ *    of the deck it is advertising;
+ *  - nothing is written to the database, no credits are touched, no deck id
+ *    exists (the document only lives in the visitor's tab);
+ *  - per-IP and whole-day caps brake abuse. The tally is in-process, so on a
+ *    serverless host it is a brake rather than a quota — the hard bound is
+ *    the slide count itself.
+ */
+const DEMO_MIN_PROMPT = 12
+const DEMO_MAX_PROMPT = 300
+const DEMO_LENGTH = '3 cards'
+const DEMO_DAILY_CAP = Math.max(0, Number(process.env.DEMO_DAILY_CAP ?? 80) || 0)
+const DEMO_PER_IP_CAP = Math.max(1, Number(process.env.DEMO_PER_IP_CAP ?? 2) || 2)
+const DEMO_UNAVAILABLE_COPY =
+  'The preview isn’t available right now. Create a free account and we’ll build the whole deck instead — the first $5 of credits is on us.'
+
+let demoTally = { day: '', total: 0, byIp: new Map() }
+
+/** Behind a proxy the socket address is the proxy, so read the edge header. */
+function demoClientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')[0]
+    .trim()
+  return forwarded || req.ip || ''
+}
+
+function demoRollDay() {
+  const day = new Date().toISOString().slice(0, 10)
+  if (demoTally.day !== day) demoTally = { day, total: 0, byIp: new Map() }
+}
+
+/** Reserve one preview before generating; returns a refusal instead of spending. */
+function demoReserve(req) {
+  demoRollDay()
+  if (DEMO_DAILY_CAP === 0) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'demo_unavailable',
+      message: 'The free preview is paused right now. Create an account to build your deck.',
+    }
+  }
+  const ip = demoClientIp(req)
+  const used = ip ? demoTally.byIp.get(ip) || 0 : 0
+  if (used >= DEMO_PER_IP_CAP) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'demo_rate_limited',
+      message:
+        'You have used today’s free previews. Create a free account to keep building — the first $5 of credits is on us.',
+    }
+  }
+  if (demoTally.total >= DEMO_DAILY_CAP) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'demo_busy',
+      message:
+        'The free preview has hit today’s limit. Create a free account to build your deck — the first $5 of credits is on us.',
+    }
+  }
+  demoTally.total += 1
+  if (ip) demoTally.byIp.set(ip, used + 1)
+  return { ok: true, ip }
+}
+
+/** A provider failure is not the visitor's fault, so give the slot back. */
+function demoRelease(ip) {
+  demoRollDay()
+  demoTally.total = Math.max(0, demoTally.total - 1)
+  if (!ip) return
+  const used = demoTally.byIp.get(ip) || 0
+  if (used <= 1) demoTally.byIp.delete(ip)
+  else demoTally.byIp.set(ip, used - 1)
+}
+
+app.post('/api/demo/deck', async (req, res) => {
+  const raw = typeof req.body?.prompt === 'string' ? req.body.prompt : ''
+  const prompt = raw.trim().slice(0, DEMO_MAX_PROMPT)
+
+  if (prompt.length < DEMO_MIN_PROMPT) {
+    return res.status(400).json({
+      error: 'Add a little more detail — an audience or a goal gives the deck something to work with.',
+      code: 'prompt_too_short',
+    })
+  }
+
+  const slot = demoReserve(req)
+  if (!slot.ok) {
+    return res.status(slot.status).json({ error: slot.message, code: slot.code })
+  }
+
+  res.setHeader('Cache-Control', 'no-store')
+
+  try {
+    const deck = await generateDeck({
+      prompt,
+      length: DEMO_LENGTH,
+      tone: 'Professional',
+      language: 'English',
+      mode: 'default',
+      userTheme: null,
+      plan: null,
+    })
+
+    if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
+      demoRelease(slot.ip)
+      return res.status(503).json({
+        error: DEMO_UNAVAILABLE_COPY,
+        code: 'demo_empty',
+      })
+    }
+
+    // A preview has no owner and no id: it exists only in the visitor's tab.
+    res.json({
+      deck: {
+        title: deck.title,
+        subtitle: deck.subtitle || '',
+        theme: deck.theme,
+        slides: deck.slides,
+      },
+    })
+  } catch (err) {
+    demoRelease(slot.ip)
+    // The provider detail belongs in the log; "you haven't been charged" is
+    // wrong here — nothing was charged and nothing was saved.
+    console.error('[demo deck] error:', err, visitorErrorMessage(err))
+    res.status(503).json({ error: DEMO_UNAVAILABLE_COPY, code: 'demo_failed' })
+  }
+})
+
 // All other /api routes require JWT auth
 app.use('/api', authMiddleware)
 
