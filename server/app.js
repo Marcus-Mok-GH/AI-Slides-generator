@@ -312,6 +312,101 @@ app.post('/api/demo/deck', async (req, res) => {
   }
 })
 
+/*
+ * POST /api/demo/deck/stream — the same free preview, written out slide by
+ * slide.
+ *
+ * As one JSON response the preview was invisible until the model had finished
+ * all three slides: the visitor's first half-minute with the product was a
+ * shimmer and a line of copy that stopped changing. The deck generator already
+ * streams (`streamGenerateDeck` feeds the signed-in studio the same way), so
+ * the preview sends each slide the moment the parser closes it. The visitor
+ * reads slide one while slide three is still being designed.
+ *
+ * Everything else is unchanged: three slides, the same per-IP and daily caps,
+ * nothing written to the database, no credits touched. Validation and the caps
+ * run before the stream opens, so those refusals are still plain JSON the
+ * client can show verbatim.
+ */
+app.post('/api/demo/deck/stream', async (req, res) => {
+  const raw = typeof req.body?.prompt === 'string' ? req.body.prompt : ''
+  const prompt = raw.trim().slice(0, DEMO_MAX_PROMPT)
+
+  if (prompt.length < DEMO_MIN_PROMPT) {
+    return res.status(400).json({
+      error: 'Add a little more detail — an audience or a goal gives the deck something to work with.',
+      code: 'prompt_too_short',
+    })
+  }
+
+  const slot = demoReserve(req)
+  if (!slot.ok) {
+    return res.status(slot.status).json({ error: slot.message, code: slot.code })
+  }
+
+  res.setHeader('Content-Type', 'text/event-stream')
+  res.setHeader('Cache-Control', 'no-store, no-transform')
+  res.setHeader('Connection', 'keep-alive')
+  res.setHeader('X-Accel-Buffering', 'no')
+  res.flushHeaders?.()
+
+  const send = (event, data) => {
+    if (res.writableEnded) return
+    res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+  }
+
+  // Proxies that buffer by default hold the slides back until the end, which is
+  // exactly the behaviour this endpoint exists to avoid.
+  const ping = setInterval(() => {
+    if (!res.writableEnded) res.write(': ping\n\n')
+  }, 15000)
+  req.on('close', () => clearInterval(ping))
+
+  try {
+    const deck = await streamGenerateDeck(
+      {
+        prompt,
+        length: DEMO_LENGTH,
+        tone: 'Professional',
+        language: 'English',
+        mode: 'default',
+        userTheme: null,
+        plan: null,
+      },
+      {
+        onMeta: (meta) => send('meta', meta),
+        onSlide: ({ slide, index }) => send('slide', { slide, index }),
+      },
+    )
+
+    if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
+      demoRelease(slot.ip)
+      send('error', { error: DEMO_UNAVAILABLE_COPY, code: 'demo_empty' })
+      return res.end()
+    }
+
+    // A preview has no owner and no id: it exists only in the visitor's tab.
+    send('done', {
+      deck: {
+        title: deck.title,
+        subtitle: deck.subtitle || '',
+        theme: deck.theme,
+        slides: deck.slides,
+      },
+    })
+    res.end()
+  } catch (err) {
+    demoRelease(slot.ip)
+    // The provider detail belongs in the log; "you haven't been charged" is
+    // wrong here — nothing was charged and nothing was saved.
+    console.error('[demo deck stream] error:', err, visitorErrorMessage(err))
+    send('error', { error: DEMO_UNAVAILABLE_COPY, code: 'demo_failed' })
+    res.end()
+  } finally {
+    clearInterval(ping)
+  }
+})
+
 // All other /api routes require JWT auth
 app.use('/api', authMiddleware)
 

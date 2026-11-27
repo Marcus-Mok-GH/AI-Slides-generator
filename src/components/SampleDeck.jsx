@@ -294,7 +294,7 @@ export const SAMPLE_DECKS = [
  * same way the viewer rail does. Kept local so the sign-in screen doesn't
  * depend on SlideViewer's stylesheet being loaded.
  */
-function SlideCanvas({ deck, index }) {
+export function SlideCanvas({ deck, index, total }) {
   const hostRef = useRef(null)
   const [scale, setScale] = useState(0)
 
@@ -325,7 +325,10 @@ function SlideCanvas({ deck, index }) {
           slide={deck.slides[index]}
           theme={deck.theme}
           index={index}
-          total={deck.slides.length}
+          // A streaming preview shows slide 1 of a deck that will have three,
+          // so the caller can promise the total the page furniture counts
+          // toward instead of printing "1 / 1" at the visitor.
+          total={total ?? deck.slides.length}
           deckTitle={deck.title}
         />
       </div>

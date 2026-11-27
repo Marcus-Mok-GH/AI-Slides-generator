@@ -163,6 +163,28 @@
   }
 }
 
+/* The visitor's own slide, as soon as the generator finishes it. Reuses
+   SampleDeck's scaled 16:9 canvas, so the overlay renders the real deck. */
+.demo-stage {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  box-shadow: var(--shadow-sm);
+  animation: demo-stage-in 240ms var(--ease-out-expo) both;
+}
+
+@keyframes demo-stage-in {
+  from {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 .demo-status {
   display: flex;
   align-items: center;
@@ -256,7 +278,8 @@
 @media (prefers-reduced-motion: reduce) {
   .demo,
   .demo-frame,
-  .demo-spinner {
+  .demo-spinner,
+  .demo-stage {
     animation: none;
   }
 }

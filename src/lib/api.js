@@ -412,21 +412,104 @@ export async function loadSharedDeck(id) {
  * Three-slide preview of a signed-out visitor's own brief. Public on purpose:
  * the landing page's "Build my deck" button spends this instead of sending the
  * visitor to an account form before they have seen the AI write anything.
+ *
+ * The preview streams: the server writes each slide the moment the generator
+ * finishes it, so `onSlide` fires about a third of the way into the wait and
+ * the overlay can show the visitor's own slides being designed instead of a
+ * shimmer for the whole build. A refusal (too short, capped, paused) arrives as
+ * ordinary JSON before the stream opens and is thrown with its `code` intact.
  */
-export async function buildDemoDeck(prompt) {
-  const res = await fetch('/api/demo/deck', {
+export async function buildDemoDeck(prompt, { onMeta, onSlide } = {}) {
+  const res = await fetch('/api/demo/deck/stream', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
     body: JSON.stringify({ prompt }),
   })
-  const data = await res.json().catch(() => ({}))
-  if (!res.ok || !data?.deck) {
+
+  if (!(res.headers.get('content-type') || '').includes('text/event-stream') || !res.body) {
+    const data = await res.json().catch(() => ({}))
     const err = new Error(data?.error || 'The preview is unavailable right now.')
     err.code = data?.code || null
     err.status = res.status
     throw err
   }
-  return data.deck
+
+  let buffer = ''
+  let deck = null
+  let failure = null
+  let meta = null
+  // Slides are keyed by index: the final `done` event can overtake a read, and
+  // the overlay must render them in the order the deck was written.
+  const byIndex = new Map()
+
+  function handleFrame(frame) {
+    let event = 'message'
+    const data = []
+    for (const line of frame.split('\n')) {
+      if (line.startsWith('event:')) event = line.slice(6).trim()
+      else if (line.startsWith('data:')) data.push(line.slice(5).trim())
+    }
+    if (!data.length) return
+    let payload = null
+    try {
+      payload = JSON.parse(data.join('\n'))
+    } catch {
+      return
+    }
+    if (event === 'meta') {
+      meta = payload
+      onMeta?.(payload)
+    } else if (event === 'slide') {
+      byIndex.set(payload.index, payload.slide)
+      onSlide?.(payload)
+    } else if (event === 'done') {
+      deck = payload?.deck || null
+    } else if (event === 'error') {
+      failure = payload
+    }
+  }
+
+  try {
+    const reader = res.body.getReader()
+    const decoder = new TextDecoder()
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const frames = buffer.split('\n\n')
+      buffer = frames.pop() || ''
+      frames.forEach(handleFrame)
+    }
+    // A stream that closes without its trailing blank line still carries a frame.
+    if (buffer.trim()) handleFrame(buffer)
+  } catch {
+    // The connection dropped mid-build. Whatever slides already arrived are
+    // still the visitor's own deck, so fall through and use them.
+  }
+
+  if (failure) {
+    const err = new Error(failure.error || 'The preview is unavailable right now.')
+    err.code = failure.code || null
+    throw err
+  }
+  if (deck) return deck
+
+  const slides = [...byIndex.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, slide]) => slide)
+    .filter(Boolean)
+  if (slides.length) {
+    return {
+      title: meta?.title || 'Your preview',
+      subtitle: meta?.subtitle || '',
+      theme: meta?.theme,
+      slides,
+    }
+  }
+
+  const err = new Error('The preview is unavailable right now.')
+  err.code = 'demo_empty'
+  throw err
 }
 
 /**

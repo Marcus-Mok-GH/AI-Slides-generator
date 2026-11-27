@@ -4413,6 +4413,74 @@ app.post("/api/demo/deck", async (req, res) => {
     res.status(503).json({ error: DEMO_UNAVAILABLE_COPY, code: "demo_failed" });
   }
 });
+app.post("/api/demo/deck/stream", async (req, res) => {
+  const raw = typeof req.body?.prompt === "string" ? req.body.prompt : "";
+  const prompt = raw.trim().slice(0, DEMO_MAX_PROMPT);
+  if (prompt.length < DEMO_MIN_PROMPT) {
+    return res.status(400).json({
+      error: "Add a little more detail \u2014 an audience or a goal gives the deck something to work with.",
+      code: "prompt_too_short"
+    });
+  }
+  const slot = demoReserve(req);
+  if (!slot.ok) {
+    return res.status(slot.status).json({ error: slot.message, code: slot.code });
+  }
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-store, no-transform");
+  res.setHeader("Connection", "keep-alive");
+  res.setHeader("X-Accel-Buffering", "no");
+  res.flushHeaders?.();
+  const send = (event, data) => {
+    if (res.writableEnded) return;
+    res.write(`event: ${event}
+data: ${JSON.stringify(data)}
+
+`);
+  };
+  const ping = setInterval(() => {
+    if (!res.writableEnded) res.write(": ping\n\n");
+  }, 15e3);
+  req.on("close", () => clearInterval(ping));
+  try {
+    const deck = await streamGenerateDeck(
+      {
+        prompt,
+        length: DEMO_LENGTH,
+        tone: "Professional",
+        language: "English",
+        mode: "default",
+        userTheme: null,
+        plan: null
+      },
+      {
+        onMeta: (meta) => send("meta", meta),
+        onSlide: ({ slide, index }) => send("slide", { slide, index })
+      }
+    );
+    if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
+      demoRelease(slot.ip);
+      send("error", { error: DEMO_UNAVAILABLE_COPY, code: "demo_empty" });
+      return res.end();
+    }
+    send("done", {
+      deck: {
+        title: deck.title,
+        subtitle: deck.subtitle || "",
+        theme: deck.theme,
+        slides: deck.slides
+      }
+    });
+    res.end();
+  } catch (err) {
+    demoRelease(slot.ip);
+    console.error("[demo deck stream] error:", err, visitorErrorMessage(err));
+    send("error", { error: DEMO_UNAVAILABLE_COPY, code: "demo_failed" });
+    res.end();
+  } finally {
+    clearInterval(ping);
+  }
+});
 app.use("/api", authMiddleware);
 app.post("/api/decks/:id/publish", async (req, res) => {
   try {

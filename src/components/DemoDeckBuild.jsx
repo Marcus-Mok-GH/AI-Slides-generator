@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildDemoDeck } from '../lib/api.js'
-import { SampleDeckViewer } from './SampleDeck.jsx'
+import { SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
 import './DemoDeckBuild.css'
 
 /**
@@ -23,12 +23,19 @@ const STAGES = [
   'Setting type and colour…',
 ]
 
+// Matches DEMO_LENGTH in server/app.js. The preview is always this many slides.
+const DEMO_SLIDES = 3
+
 export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
   const [state, setState] = useState('building') // building | error | ready
   const [error, setError] = useState('')
   const [deck, setDeck] = useState(null)
   const [stage, setStage] = useState(0)
   const [attempt, setAttempt] = useState(0)
+  // Slides as the generator finishes them, so the overlay can show the
+  // visitor's own deck being designed instead of a shimmer for the whole wait.
+  const [slides, setSlides] = useState([])
+  const [meta, setMeta] = useState(null)
   // `onClose` is an inline callback in the landing page, so it changes identity
   // whenever that screen re-renders (gallery, activity line). Keeping it in a
   // ref means the scroll lock below is not torn down and re-taken mid-preview,
@@ -72,10 +79,26 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     setState('building')
     setError('')
     setDeck(null)
+    setSlides([])
+    setMeta(null)
 
     ;(async () => {
       try {
-        const built = await buildDemoDeck(prompt)
+        const built = await buildDemoDeck(prompt, {
+          onMeta: (nextMeta) => {
+            if (alive) setMeta(nextMeta)
+          },
+          onSlide: ({ slide, index }) => {
+            if (!alive) return
+            // Keyed by the server's index so a re-sent slide replaces rather
+            // than duplicates, and the stage always shows the newest one.
+            setSlides((prev) => {
+              const next = prev.slice()
+              next[index] = slide
+              return next.filter(Boolean)
+            })
+          },
+        })
         if (!alive) return
         if (!built?.slides?.length) throw new Error('The preview came back empty.')
         // Carry the brief onto the deck so the viewer's CTA can hand it to
@@ -93,6 +116,15 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
       alive = false
     }
   }, [prompt, attempt])
+
+  // The status follows the real work: the first slide is readable while the
+  // rest are still being written, so it must not sit on a timer's guess.
+  const statusLine =
+    slides.length === 0
+      ? STAGES[stage]
+      : slides.length < DEMO_SLIDES
+        ? `Slide ${slides.length} of ${DEMO_SLIDES} written — designing the next…`
+        : 'Three slides written — setting the finishing touches…'
 
   if (state === 'ready' && deck) {
     return (
@@ -164,19 +196,29 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
           </>
         ) : (
           <>
-            <div className="demo-frames" aria-hidden>
-              {[0, 1, 2].map((i) => (
-                <span
-                  key={i}
-                  className="demo-frame"
-                  style={{ animationDelay: `${i * 0.22}s` }}
+            {slides.length > 0 ? (
+              <div className="demo-stage">
+                <SlideCanvas
+                  deck={{ slides, theme: meta?.theme, title: meta?.title || '' }}
+                  index={slides.length - 1}
+                  total={DEMO_SLIDES}
                 />
-              ))}
-            </div>
+              </div>
+            ) : (
+              <div className="demo-frames" aria-hidden>
+                {[0, 1, 2].map((i) => (
+                  <span
+                    key={i}
+                    className="demo-frame"
+                    style={{ animationDelay: `${i * 0.22}s` }}
+                  />
+                ))}
+              </div>
+            )}
 
             <p className="demo-status" role="status" aria-live="polite">
               <span className="demo-spinner" aria-hidden />
-              {STAGES[stage]}
+              {statusLine}
             </p>
 
             <div className="demo-actions">
@@ -189,7 +231,8 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
               </button>
             </div>
             <p className="demo-fine">
-              About twenty seconds. Nothing is saved until you sign up, and nothing is charged.
+              Slides appear as they are written. Nothing is saved until you sign up,
+              and nothing is charged.
             </p>
           </>
         )}
