@@ -73,6 +73,15 @@ const FEATURES = [
 
 const LENGTHS = [4, 8, 12, 16]
 
+// Matches DEMO_MIN_PROMPT in server/app.js. A shorter brief is refused by the
+// preview endpoint, so the hero checks it before opening the overlay: a refused
+// brief used to surface as a modal saying the build failed, with a retry that
+// could only fail the same way.
+const MIN_PREVIEW_CHARS = 12
+
+const EMPTY_BRIEF_NUDGE = 'Tell us what you are presenting first — or tap an example.'
+const SHORT_BRIEF_NUDGE = 'Add a little more — who is it for?'
+
 const FAQS = [
   {
     q: 'Do I need a credit card to try it?',
@@ -199,20 +208,30 @@ export default function LandingPage() {
   const activity = useDeckActivity()
   const galleryDecks = useGalleryDecks()
   const ideaRef = useRef(null)
-  const [ideaNudge, setIdeaNudge] = useState(false)
+  // Empty means no nudge; otherwise it holds the sentence shown in the foot.
+  const [ideaNudge, setIdeaNudge] = useState('')
 
   function useExample(text) {
     setIdea(text)
-    setIdeaNudge(false)
+    setIdeaNudge('')
     ideaRef.current?.focus()
   }
 
   function onSubmit(e) {
     e.preventDefault()
+    const brief = idea.trim()
     // An empty submit used to dump the visitor on the sign-up page with a
     // blank box. Keep them here and ask for the one sentence first.
-    if (!idea.trim()) {
-      setIdeaNudge(true)
+    if (!brief) {
+      setIdeaNudge(EMPTY_BRIEF_NUDGE)
+      ideaRef.current?.focus()
+      return
+    }
+    // "Q3 review" is a normal thing to type and not yet enough for the
+    // generator to work with. Say so in the composer — where the text can be
+    // extended — instead of opening the preview just to watch it be refused.
+    if (brief.length < MIN_PREVIEW_CHARS) {
+      setIdeaNudge(SHORT_BRIEF_NUDGE)
       ideaRef.current?.focus()
       return
     }
@@ -220,7 +239,7 @@ export default function LandingPage() {
     // account comes after they have seen the AI write for their topic, not
     // before; a failed preview falls back to the sign-up handoff inside the
     // overlay.
-    setDemoPrompt(idea.trim())
+    setDemoPrompt(brief)
   }
 
   function openSample(deckIndex = 0) {
@@ -340,7 +359,7 @@ export default function LandingPage() {
                 value={idea}
                 onChange={(e) => {
                   setIdea(e.target.value)
-                  if (e.target.value.trim()) setIdeaNudge(false)
+                  if (e.target.value.trim()) setIdeaNudge('')
                 }}
                 placeholder="e.g. A 10-slide investor pitch for an AI legal-research startup, leading with traction."
               />
@@ -361,10 +380,9 @@ export default function LandingPage() {
               <span
                 className={`lp-prompt-note${ideaNudge ? ' lp-prompt-note--nudge' : ''}`}
                 role="status"
+                aria-live="polite"
               >
-                {ideaNudge
-                  ? 'Tell us what you are presenting first — or tap an example.'
-                  : 'Free preview · no account needed'}
+                {ideaNudge || 'Free preview · no account needed'}
               </span>
               <button type="submit" className="lp-btn lp-btn--primary">
                 Build my deck
