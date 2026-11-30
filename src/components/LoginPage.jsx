@@ -3,7 +3,8 @@ import { useAuth } from '../context/AuthContext.jsx'
 import {
   requestPasswordReset, resendVerificationCode, resetPassword, verifyEmail,
 } from '../lib/api.js'
-import { SampleDeckCard, SampleDeckViewer } from './SampleDeck.jsx'
+import { SampleDeckCard, SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
+import { clearPreviewDeck, readPreviewDeck } from '../lib/previewDeck.js'
 import './LoginPage.css'
 
 const RESEND_COOLDOWN_SECONDS = 30
@@ -88,6 +89,11 @@ export default function LoginPage() {
   // Visitors can page through real example decks before creating an account.
   const [showSample, setShowSample] = useState(false)
   const [sampleDeck, setSampleDeck] = useState(0)
+  // The three slides this visitor just built on the landing page. This screen
+  // arrives as a full page load, so without it the moment that asks for an
+  // email replaces the visitor's own preview with somebody else's sample deck.
+  const [previewDeck] = useState(() => readPreviewDeck())
+  const [showPreviewDeck, setShowPreviewDeck] = useState(false)
   // Optional deck idea, restored so a reload does not lose what they typed.
   const [idea, setIdea] = useState(() => {
     try {
@@ -247,6 +253,9 @@ export default function LoginPage() {
     try {
       if (mode === 'login') {
         await login({ email, password })
+        // The brief now lives in the account; a leftover preview would show up
+        // on this screen the next time this tab visits it.
+        clearPreviewDeck()
       } else {
         // Names are optional on the server and nothing needs them — asking for
         // them just adds two fields before anyone has seen the product.
@@ -256,6 +265,7 @@ export default function LoginPage() {
         // account menu instead of a wall in front of their first slide. Keep
         // the query string so a ?remix= copy still goes through.
         if (data?.token) {
+          clearPreviewDeck()
           armFirstBuild()
           window.location.replace(appDestination())
           return
@@ -392,6 +402,37 @@ export default function LoginPage() {
     },
   }[mode]
 
+  // The visitor's own preview, in place of the generic sample: the same three
+  // slides they watched being written, with a way back into the full viewer for
+  // anyone who wants another look before creating the account.
+  const previewPanel = previewDeck ? (
+    <div className="login-preview">
+      <div className="login-preview-stage">
+        <SlideCanvas deck={previewDeck} index={0} />
+      </div>
+      <div className="login-preview-meta">
+        <span className="login-preview-label">Your preview</span>
+        <span className="login-preview-count">
+          {previewDeck.slides.length} slides
+        </span>
+      </div>
+      {previewDeck.title ? (
+        <p className="login-preview-title">{previewDeck.title}</p>
+      ) : null}
+      <p className="login-preview-note">
+        Built from your brief a moment ago. Creating your account finishes this
+        deck — the slides you asked for, plus speaker notes, export and sharing.
+      </p>
+      <button
+        type="button"
+        className="login-preview-open"
+        onClick={() => setShowPreviewDeck(true)}
+      >
+        Open my preview
+      </button>
+    </div>
+  ) : null
+
   return (
     <div className="login-page">
       <aside className="login-aside">
@@ -408,12 +449,14 @@ export default function LoginPage() {
             no templates, no blank-canvas paralysis.
           </p>
           <div className="login-aside-sample">
-            <SampleDeckCard
-              onOpen={(deckIndex) => {
-                setSampleDeck(deckIndex || 0)
-                setShowSample(true)
-              }}
-            />
+            {previewPanel || (
+              <SampleDeckCard
+                onOpen={(deckIndex) => {
+                  setSampleDeck(deckIndex || 0)
+                  setShowSample(true)
+                }}
+              />
+            )}
           </div>
           <ul className="login-aside-list">
             <li><span className="login-aside-check">✓</span> Export to PDF, PPTX or JSON</li>
@@ -709,15 +752,37 @@ export default function LoginPage() {
       </div>
 
         <div className="login-sample">
-          <p className="login-sample-eyebrow">New here? This is what a deck looks like</p>
-          <SampleDeckCard
-            onOpen={(deckIndex) => {
-              setSampleDeck(deckIndex || 0)
-              setShowSample(true)
-            }}
-          />
+          <p className="login-sample-eyebrow">
+            {previewDeck
+              ? 'Your preview is saved'
+              : 'New here? This is what a deck looks like'}
+          </p>
+          {previewPanel || (
+            <SampleDeckCard
+              onOpen={(deckIndex) => {
+                setSampleDeck(deckIndex || 0)
+                setShowSample(true)
+              }}
+            />
+          )}
         </div>
       </div>
+
+      {showPreviewDeck && previewDeck ? (
+        <SampleDeckViewer
+          decks={[previewDeck]}
+          tag="Your preview"
+          ctaLabel="Finish this deck — free"
+          note="Three slides from your brief. Creating your account builds the full deck in the same look, plus speaker notes, export and sharing."
+          initialDeck={0}
+          onClose={() => setShowPreviewDeck(false)}
+          onSignIn={() => {
+            setShowPreviewDeck(false)
+            // Back to the form they were about to finish.
+            window.requestAnimationFrame(() => emailRef.current?.focus())
+          }}
+        />
+      ) : null}
 
       {showSample ? (
         <SampleDeckViewer

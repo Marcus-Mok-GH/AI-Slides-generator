@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildDemoDeck } from '../lib/api.js'
+import { savePreviewDeck } from '../lib/previewDeck.js'
 import { SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
 import './DemoDeckBuild.css'
 
@@ -103,7 +104,12 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
         if (!built?.slides?.length) throw new Error('The preview came back empty.')
         // Carry the brief onto the deck so the viewer's CTA can hand it to
         // sign-up unchanged.
-        setDeck({ ...built, prompt })
+        const preview = { ...built, prompt }
+        // The account form is a full page load away. Keep their own slides in
+        // the tab so that screen shows the deck they just watched instead of
+        // falling back to a stranger's sample deck.
+        savePreviewDeck(preview)
+        setDeck(preview)
         setState('ready')
       } catch (err) {
         if (!alive) return

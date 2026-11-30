@@ -115,6 +115,13 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   existing account never spends credits on a stored idea. `src/App.jsx` then calls
   `handleGenerate` with `DEFAULT_DECK_OPTIONS` once per page load (`autoBuildHandled` ref)
   instead of only pre-filling the composer; the queue keys are cleared before the call.
+- **Preview carried into sign-up**: `DemoDeckBuild` writes the finished preview to
+  `slideai:previewDeck` in sessionStorage (`src/lib/previewDeck.js`; same tab only, never
+  sent to the server) and `LoginPage` renders it in place of the generic sample deck,
+  with "Open my preview" reopening it in `SampleDeckViewer`. The account form is a full
+  page load, so without this the visitor's own three slides are replaced by a stranger's
+  sample at the moment they decide whether to create the account. `clearPreviewDeck()`
+  runs on a successful sign-in/registration.
 - **Failed build recovery**: a generation error keeps the visitor's request
   (`failedBuild` in `src/App.jsx`) so `HomePage`'s composer reopens with the
   brief already in it, their options intact and a one-click **Try again**
