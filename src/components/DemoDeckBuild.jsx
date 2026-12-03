@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildDemoDeck } from '../lib/api.js'
 import { savePreviewDeck } from '../lib/previewDeck.js'
-import { SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
+import { SAMPLE_DECKS, SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
 import './DemoDeckBuild.css'
 
 /**
@@ -26,6 +26,13 @@ const STAGES = [
 
 // Matches DEMO_LENGTH in server/app.js. The preview is always this many slides.
 const DEMO_SLIDES = 3
+
+// A refusal is the caps or the pause switch answering, not the model failing.
+// Retrying cannot help, and an error card is a dead end on the site's only
+// call to action — so these open the sample decks instead.
+const REFUSAL_CODES = ['demo_rate_limited', 'demo_busy', 'demo_unavailable']
+const REFUSAL_NOTE =
+  'The free preview is busy right now, so here are three real decks written by the same generator. Create a free account and your brief builds the full deck — the first $5 of credits is on us.'
 
 /**
  * Deck themes are usually dark, but the model picks the background, so the
@@ -72,8 +79,10 @@ function WritingCard({ title, index, theme }) {
 }
 
 export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
-  const [state, setState] = useState('building') // building | error | ready
+  const [state, setState] = useState('building') // building | error | refused | ready
   const [error, setError] = useState('')
+  // The server's explanation when the preview was refused rather than broken.
+  const [refusal, setRefusal] = useState('')
   const [deck, setDeck] = useState(null)
   const [stage, setStage] = useState(0)
   const [attempt, setAttempt] = useState(0)
@@ -96,7 +105,8 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
   // The overlay owns the page while it is up; once the deck is ready the
   // viewer swaps in and takes the same lock over.
   useEffect(() => {
-    if (state === 'ready') return undefined
+    // The sample viewer below takes the same lock over for a refused preview.
+    if (state === 'ready' || state === 'refused') return undefined
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     function onKey(e) {
@@ -131,6 +141,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     setSlides([])
     setMeta(null)
     setWriting(null)
+    setRefusal('')
 
     ;(async () => {
       try {
@@ -172,6 +183,11 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
         setState('ready')
       } catch (err) {
         if (!alive) return
+        if (REFUSAL_CODES.includes(err?.code)) {
+          setRefusal(err?.message || '')
+          setState('refused')
+          return
+        }
         setError(err?.message || 'We could not build that preview.')
         setState('error')
       }
@@ -198,6 +214,23 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
           ? `Slide ${slides.length} of ${DEMO_SLIDES} done — writing the next…`
           : `Slide ${slides.length} of ${DEMO_SLIDES} written — designing the next…`
         : 'Three slides written — setting the finishing touches…'
+
+  // Caps answered instead of the model. Show real decks, keep the visitor's
+  // brief, and point the CTA at sign-up — the brief still builds the full deck
+  // once they have an account, so nothing they typed is wasted.
+  if (state === 'refused') {
+    return (
+      <SampleDeckViewer
+        decks={SAMPLE_DECKS}
+        tag="Sample deck"
+        ctaLabel="Build mine — free"
+        banner={refusal || REFUSAL_NOTE}
+        initialDeck={0}
+        onClose={onClose}
+        onSignIn={() => onSignUp?.(prompt)}
+      />
+    )
+  }
 
   if (state === 'ready' && deck) {
     return (

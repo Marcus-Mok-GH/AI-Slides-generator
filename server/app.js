@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import express from 'express'
 import { generateDeck, streamGenerateDeck, regenerateSlide, redesignSlide, editSlide } from './generateDeck.js'
 import { suggestPlanQuestions, planDeck, sanitizePlan } from './planning.js'
@@ -184,19 +185,39 @@ app.get('/api/gallery', async (_req, res) => {
  *    of the deck it is advertising;
  *  - nothing is written to the database, no credits are touched, no deck id
  *    exists (the document only lives in the visitor's tab);
- *  - per-IP and whole-day caps brake abuse. The tally is in-process, so on a
- *    serverless host it is a brake rather than a quota — the hard bound is
- *    the slide count itself.
+ *  - an anonymous visitor cookie is what the cap is counted against, with the
+ *    caller's IP kept as a looser backstop. Counting by IP alone told a
+ *    first-time visitor behind an office or carrier NAT that they had already
+ *    used "their" previews — a refusal at the site's only call to action.
+ *  - the tally is in-process, so on a serverless host it is a brake rather
+ *    than a quota — the hard bound is the slide count itself.
  */
 const DEMO_MIN_PROMPT = 12
 const DEMO_MAX_PROMPT = 300
 const DEMO_LENGTH = '3 cards'
 const DEMO_DAILY_CAP = Math.max(0, Number(process.env.DEMO_DAILY_CAP ?? 80) || 0)
-const DEMO_PER_IP_CAP = Math.max(1, Number(process.env.DEMO_PER_IP_CAP ?? 2) || 2)
+const DEMO_PER_VISITOR_CAP = Math.max(1, Number(process.env.DEMO_PER_VISITOR_CAP ?? 2) || 2)
+const DEMO_PER_IP_CAP = Math.max(1, Number(process.env.DEMO_PER_IP_CAP ?? 20) || 20)
 const DEMO_UNAVAILABLE_COPY =
   'The preview isn’t available right now. Create a free account and we’ll build the whole deck instead — the first $5 of credits is on us.'
 
-let demoTally = { day: '', total: 0, byIp: new Map() }
+/**
+ * Identity for a visitor with no account: a random id in a signed cookie.
+ *
+ * The signature keeps the tally from being filled with ids a client invented,
+ * so the maps stay bounded by real visitors. A visitor who clears the cookie
+ * gets a new id — that is what the IP ceiling is for, and why it is looser
+ * than the per-visitor one.
+ */
+const DEMO_VISITOR_COOKIE = 'slideai_preview_visitor'
+const DEMO_VISITOR_SECRET =
+  process.env.DEMO_ID_SECRET || process.env.JWT_SECRET || 'slideai-dev-secret-change-me'
+const DEMO_VISITOR_COOKIE_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1000
+// Stops a scripted client without cookies from growing the maps without bound.
+// A memory brake, not a quota: real traffic never reaches it.
+const DEMO_TALLY_MAX_KEYS = 5000
+
+let demoTally = { day: '', total: 0, byVisitor: new Map(), byIp: new Map() }
 
 /** Behind a proxy the socket address is the proxy, so read the edge header. */
 function demoClientIp(req) {
@@ -208,7 +229,67 @@ function demoClientIp(req) {
 
 function demoRollDay() {
   const day = new Date().toISOString().slice(0, 10)
-  if (demoTally.day !== day) demoTally = { day, total: 0, byIp: new Map() }
+  if (demoTally.day !== day) {
+    demoTally = { day, total: 0, byVisitor: new Map(), byIp: new Map() }
+  }
+}
+
+function demoVisitorSignature(id) {
+  return crypto
+    .createHmac('sha256', DEMO_VISITOR_SECRET)
+    .update(String(id))
+    .digest('base64url')
+    .slice(0, 22)
+}
+
+/** The visitor id from the request cookie, or '' when absent or forged. */
+function demoVisitorIdFromCookie(req) {
+  const header = String(req.headers?.cookie || '')
+  if (!header) return ''
+  for (const part of header.split(';')) {
+    const eq = part.indexOf('=')
+    if (eq < 0) continue
+    if (part.slice(0, eq).trim() !== DEMO_VISITOR_COOKIE) continue
+    let raw = ''
+    try {
+      raw = decodeURIComponent(part.slice(eq + 1).trim())
+    } catch {
+      // A malformed cookie is an anonymous visitor, not a 500.
+      return ''
+    }
+    const dot = raw.lastIndexOf('.')
+    if (dot <= 0) return ''
+    const id = raw.slice(0, dot)
+    const given = Buffer.from(raw.slice(dot + 1))
+    const expected = Buffer.from(demoVisitorSignature(id))
+    if (given.length !== expected.length) return ''
+    return crypto.timingSafeEqual(given, expected) ? id : ''
+  }
+  return ''
+}
+
+/** The visitor's id, minting one when the request has none. */
+function demoVisitor(req) {
+  const existing = demoVisitorIdFromCookie(req)
+  if (existing) return { id: existing, minted: false }
+  return { id: crypto.randomBytes(9).toString('base64url'), minted: true }
+}
+
+function demoSetVisitorCookie(res, id) {
+  res.cookie(DEMO_VISITOR_COOKIE, `${id}.${demoVisitorSignature(id)}`, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    maxAge: DEMO_VISITOR_COOKIE_MAX_AGE_MS,
+    path: '/',
+  })
+}
+
+function demoDecrement(map, key) {
+  if (!key) return
+  const used = map.get(key) || 0
+  if (used <= 1) map.delete(key)
+  else map.set(key, used - 1)
 }
 
 /** Reserve one preview before generating; returns a refusal instead of spending. */
@@ -222,9 +303,14 @@ function demoReserve(req) {
       message: 'The free preview is paused right now. Create an account to build your deck.',
     }
   }
+
+  const visitor = demoVisitor(req)
   const ip = demoClientIp(req)
-  const used = ip ? demoTally.byIp.get(ip) || 0 : 0
-  if (used >= DEMO_PER_IP_CAP) {
+
+  // The visitor is checked before the network: someone who has not had their
+  // own previews is never refused because a colleague used the office IP.
+  const visitorUsed = demoTally.byVisitor.get(visitor.id) || 0
+  if (visitorUsed >= DEMO_PER_VISITOR_CAP) {
     return {
       ok: false,
       status: 429,
@@ -233,6 +319,18 @@ function demoReserve(req) {
         'You have used today’s free previews. Create a free account to keep building — the first $5 of credits is on us.',
     }
   }
+
+  const ipUsed = ip ? demoTally.byIp.get(ip) || 0 : 0
+  if (ipUsed >= DEMO_PER_IP_CAP) {
+    return {
+      ok: false,
+      status: 429,
+      code: 'demo_rate_limited',
+      message:
+        'The free preview is getting a lot of use from your network right now. Create a free account and we’ll build your whole deck instead — the first $5 of credits is on us.',
+    }
+  }
+
   if (demoTally.total >= DEMO_DAILY_CAP) {
     return {
       ok: false,
@@ -242,19 +340,28 @@ function demoReserve(req) {
         'The free preview has hit today’s limit. Create a free account to build your deck — the first $5 of credits is on us.',
     }
   }
+
   demoTally.total += 1
-  if (ip) demoTally.byIp.set(ip, used + 1)
-  return { ok: true, ip }
+  demoTally.byVisitor.set(visitor.id, visitorUsed + 1)
+  if (ip) demoTally.byIp.set(ip, ipUsed + 1)
+  if (
+    demoTally.byVisitor.size > DEMO_TALLY_MAX_KEYS ||
+    demoTally.byIp.size > DEMO_TALLY_MAX_KEYS
+  ) {
+    demoTally.byVisitor.clear()
+    demoTally.byIp.clear()
+  }
+
+  return { ok: true, visitorId: visitor.id, minted: visitor.minted, ip }
 }
 
 /** A provider failure is not the visitor's fault, so give the slot back. */
-function demoRelease(ip) {
+function demoRelease(slot) {
+  if (!slot) return
   demoRollDay()
   demoTally.total = Math.max(0, demoTally.total - 1)
-  if (!ip) return
-  const used = demoTally.byIp.get(ip) || 0
-  if (used <= 1) demoTally.byIp.delete(ip)
-  else demoTally.byIp.set(ip, used - 1)
+  demoDecrement(demoTally.byVisitor, slot.visitorId)
+  demoDecrement(demoTally.byIp, slot.ip)
 }
 
 app.post('/api/demo/deck', async (req, res) => {
@@ -272,6 +379,7 @@ app.post('/api/demo/deck', async (req, res) => {
   if (!slot.ok) {
     return res.status(slot.status).json({ error: slot.message, code: slot.code })
   }
+  if (slot.minted) demoSetVisitorCookie(res, slot.visitorId)
 
   res.setHeader('Cache-Control', 'no-store')
 
@@ -287,7 +395,7 @@ app.post('/api/demo/deck', async (req, res) => {
     })
 
     if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
-      demoRelease(slot.ip)
+      demoRelease(slot)
       return res.status(503).json({
         error: DEMO_UNAVAILABLE_COPY,
         code: 'demo_empty',
@@ -304,7 +412,7 @@ app.post('/api/demo/deck', async (req, res) => {
       },
     })
   } catch (err) {
-    demoRelease(slot.ip)
+    demoRelease(slot)
     // The provider detail belongs in the log; "you haven't been charged" is
     // wrong here — nothing was charged and nothing was saved.
     console.error('[demo deck] error:', err, visitorErrorMessage(err))
@@ -343,6 +451,8 @@ app.post('/api/demo/deck/stream', async (req, res) => {
   if (!slot.ok) {
     return res.status(slot.status).json({ error: slot.message, code: slot.code })
   }
+  // Must land before the stream's headers are flushed.
+  if (slot.minted) demoSetVisitorCookie(res, slot.visitorId)
 
   res.setHeader('Content-Type', 'text/event-stream')
   res.setHeader('Cache-Control', 'no-store, no-transform')
@@ -388,7 +498,7 @@ app.post('/api/demo/deck/stream', async (req, res) => {
     )
 
     if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
-      demoRelease(slot.ip)
+      demoRelease(slot)
       send('error', { error: DEMO_UNAVAILABLE_COPY, code: 'demo_empty' })
       return res.end()
     }
@@ -404,7 +514,7 @@ app.post('/api/demo/deck/stream', async (req, res) => {
     })
     res.end()
   } catch (err) {
-    demoRelease(slot.ip)
+    demoRelease(slot)
     // The provider detail belongs in the log; "you haven't been charged" is
     // wrong here — nothing was charged and nothing was saved.
     console.error('[demo deck stream] error:', err, visitorErrorMessage(err))

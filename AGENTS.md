@@ -92,11 +92,19 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
 - **Signed-out preview**: the landing hero's "Build my deck" builds three real slides of the
   visitor's own brief *before* any account exists (`POST /api/demo/deck`, registered
   before the auth guard, no DB write, no credits, three slides regardless of the
-  requested length, per-IP + daily caps via `DEMO_PER_IP_CAP` / `DEMO_DAILY_CAP`,
-  `DEMO_DAILY_CAP=0` pauses it). `DemoDeckBuild.jsx` owns the loading/error overlay
-  and hands the finished deck to `SampleDeckViewer` (`decks` / `tag` / `ctaLabel` /
-  `note` props). Every failure falls back to the old handoff: the brief stays queued
-  and sign-up auto-builds the full deck. Nothing is saved, so a preview has no id.
+  requested length, caps via `DEMO_PER_VISITOR_CAP` / `DEMO_PER_IP_CAP` /
+  `DEMO_DAILY_CAP`, `DEMO_DAILY_CAP=0` pauses it). The cap is counted against an
+  anonymous visitor id in a signed `slideai_preview_visitor` cookie (HMAC key:
+  `DEMO_ID_SECRET`, falling back to `JWT_SECRET`), minted on the first preview;
+  the IP ceiling is a looser backstop for a client that clears it. Never count by IP alone again — an office or carrier NAT shares
+  one address, and the old per-IP cap told first-time visitors they had used
+  "their" previews. A refusal (`demo_rate_limited` / `demo_busy` /
+  `demo_unavailable`) is not a failed build: `DemoDeckBuild.jsx` opens the sample
+  decks with the brief carried into sign-up instead of an error card that can
+  only be retried. `DemoDeckBuild.jsx` owns the loading/error overlay and hands
+  the finished deck to `SampleDeckViewer` (`decks` / `tag` / `ctaLabel` / `note`
+  props). Every failure falls back to the old handoff: the brief stays queued and
+  sign-up auto-builds the full deck. Nothing is saved, so a preview has no id.
 - **Streaming preview**: the overlay spends the preview on
   `POST /api/demo/deck/stream` (same caps, same three slides, JSON refusals still
   sent before the stream opens) so `streamGenerateDeck` writes each slide out the

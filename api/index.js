@@ -35,6 +35,7 @@ __export(entry_exports, {
 module.exports = __toCommonJS(entry_exports);
 
 // server/app.js
+var import_node_crypto2 = __toESM(require("node:crypto"), 1);
 var import_express2 = __toESM(require("express"), 1);
 
 // server/streamParser.js
@@ -4317,16 +4318,69 @@ var DEMO_MIN_PROMPT = 12;
 var DEMO_MAX_PROMPT = 300;
 var DEMO_LENGTH = "3 cards";
 var DEMO_DAILY_CAP = Math.max(0, Number(process.env.DEMO_DAILY_CAP ?? 80) || 0);
-var DEMO_PER_IP_CAP = Math.max(1, Number(process.env.DEMO_PER_IP_CAP ?? 2) || 2);
+var DEMO_PER_VISITOR_CAP = Math.max(1, Number(process.env.DEMO_PER_VISITOR_CAP ?? 2) || 2);
+var DEMO_PER_IP_CAP = Math.max(1, Number(process.env.DEMO_PER_IP_CAP ?? 20) || 20);
 var DEMO_UNAVAILABLE_COPY = "The preview isn\u2019t available right now. Create a free account and we\u2019ll build the whole deck instead \u2014 the first $5 of credits is on us.";
-var demoTally = { day: "", total: 0, byIp: /* @__PURE__ */ new Map() };
+var DEMO_VISITOR_COOKIE = "slideai_preview_visitor";
+var DEMO_VISITOR_SECRET = process.env.DEMO_ID_SECRET || process.env.JWT_SECRET || "slideai-dev-secret-change-me";
+var DEMO_VISITOR_COOKIE_MAX_AGE_MS = 365 * 24 * 60 * 60 * 1e3;
+var DEMO_TALLY_MAX_KEYS = 5e3;
+var demoTally = { day: "", total: 0, byVisitor: /* @__PURE__ */ new Map(), byIp: /* @__PURE__ */ new Map() };
 function demoClientIp(req) {
   const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
   return forwarded || req.ip || "";
 }
 function demoRollDay() {
   const day = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
-  if (demoTally.day !== day) demoTally = { day, total: 0, byIp: /* @__PURE__ */ new Map() };
+  if (demoTally.day !== day) {
+    demoTally = { day, total: 0, byVisitor: /* @__PURE__ */ new Map(), byIp: /* @__PURE__ */ new Map() };
+  }
+}
+function demoVisitorSignature(id) {
+  return import_node_crypto2.default.createHmac("sha256", DEMO_VISITOR_SECRET).update(String(id)).digest("base64url").slice(0, 22);
+}
+function demoVisitorIdFromCookie(req) {
+  const header = String(req.headers?.cookie || "");
+  if (!header) return "";
+  for (const part of header.split(";")) {
+    const eq = part.indexOf("=");
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== DEMO_VISITOR_COOKIE) continue;
+    let raw = "";
+    try {
+      raw = decodeURIComponent(part.slice(eq + 1).trim());
+    } catch {
+      return "";
+    }
+    const dot = raw.lastIndexOf(".");
+    if (dot <= 0) return "";
+    const id = raw.slice(0, dot);
+    const given = Buffer.from(raw.slice(dot + 1));
+    const expected = Buffer.from(demoVisitorSignature(id));
+    if (given.length !== expected.length) return "";
+    return import_node_crypto2.default.timingSafeEqual(given, expected) ? id : "";
+  }
+  return "";
+}
+function demoVisitor(req) {
+  const existing = demoVisitorIdFromCookie(req);
+  if (existing) return { id: existing, minted: false };
+  return { id: import_node_crypto2.default.randomBytes(9).toString("base64url"), minted: true };
+}
+function demoSetVisitorCookie(res, id) {
+  res.cookie(DEMO_VISITOR_COOKIE, `${id}.${demoVisitorSignature(id)}`, {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: process.env.NODE_ENV === "production",
+    maxAge: DEMO_VISITOR_COOKIE_MAX_AGE_MS,
+    path: "/"
+  });
+}
+function demoDecrement(map, key) {
+  if (!key) return;
+  const used = map.get(key) || 0;
+  if (used <= 1) map.delete(key);
+  else map.set(key, used - 1);
 }
 function demoReserve(req) {
   demoRollDay();
@@ -4338,14 +4392,24 @@ function demoReserve(req) {
       message: "The free preview is paused right now. Create an account to build your deck."
     };
   }
+  const visitor = demoVisitor(req);
   const ip = demoClientIp(req);
-  const used = ip ? demoTally.byIp.get(ip) || 0 : 0;
-  if (used >= DEMO_PER_IP_CAP) {
+  const visitorUsed = demoTally.byVisitor.get(visitor.id) || 0;
+  if (visitorUsed >= DEMO_PER_VISITOR_CAP) {
     return {
       ok: false,
       status: 429,
       code: "demo_rate_limited",
       message: "You have used today\u2019s free previews. Create a free account to keep building \u2014 the first $5 of credits is on us."
+    };
+  }
+  const ipUsed = ip ? demoTally.byIp.get(ip) || 0 : 0;
+  if (ipUsed >= DEMO_PER_IP_CAP) {
+    return {
+      ok: false,
+      status: 429,
+      code: "demo_rate_limited",
+      message: "The free preview is getting a lot of use from your network right now. Create a free account and we\u2019ll build your whole deck instead \u2014 the first $5 of credits is on us."
     };
   }
   if (demoTally.total >= DEMO_DAILY_CAP) {
@@ -4357,16 +4421,20 @@ function demoReserve(req) {
     };
   }
   demoTally.total += 1;
-  if (ip) demoTally.byIp.set(ip, used + 1);
-  return { ok: true, ip };
+  demoTally.byVisitor.set(visitor.id, visitorUsed + 1);
+  if (ip) demoTally.byIp.set(ip, ipUsed + 1);
+  if (demoTally.byVisitor.size > DEMO_TALLY_MAX_KEYS || demoTally.byIp.size > DEMO_TALLY_MAX_KEYS) {
+    demoTally.byVisitor.clear();
+    demoTally.byIp.clear();
+  }
+  return { ok: true, visitorId: visitor.id, minted: visitor.minted, ip };
 }
-function demoRelease(ip) {
+function demoRelease(slot) {
+  if (!slot) return;
   demoRollDay();
   demoTally.total = Math.max(0, demoTally.total - 1);
-  if (!ip) return;
-  const used = demoTally.byIp.get(ip) || 0;
-  if (used <= 1) demoTally.byIp.delete(ip);
-  else demoTally.byIp.set(ip, used - 1);
+  demoDecrement(demoTally.byVisitor, slot.visitorId);
+  demoDecrement(demoTally.byIp, slot.ip);
 }
 app.post("/api/demo/deck", async (req, res) => {
   const raw = typeof req.body?.prompt === "string" ? req.body.prompt : "";
@@ -4381,6 +4449,7 @@ app.post("/api/demo/deck", async (req, res) => {
   if (!slot.ok) {
     return res.status(slot.status).json({ error: slot.message, code: slot.code });
   }
+  if (slot.minted) demoSetVisitorCookie(res, slot.visitorId);
   res.setHeader("Cache-Control", "no-store");
   try {
     const deck = await generateDeck({
@@ -4393,7 +4462,7 @@ app.post("/api/demo/deck", async (req, res) => {
       plan: null
     });
     if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
-      demoRelease(slot.ip);
+      demoRelease(slot);
       return res.status(503).json({
         error: DEMO_UNAVAILABLE_COPY,
         code: "demo_empty"
@@ -4408,7 +4477,7 @@ app.post("/api/demo/deck", async (req, res) => {
       }
     });
   } catch (err) {
-    demoRelease(slot.ip);
+    demoRelease(slot);
     console.error("[demo deck] error:", err, visitorErrorMessage(err));
     res.status(503).json({ error: DEMO_UNAVAILABLE_COPY, code: "demo_failed" });
   }
@@ -4426,6 +4495,7 @@ app.post("/api/demo/deck/stream", async (req, res) => {
   if (!slot.ok) {
     return res.status(slot.status).json({ error: slot.message, code: slot.code });
   }
+  if (slot.minted) demoSetVisitorCookie(res, slot.visitorId);
   res.setHeader("Content-Type", "text/event-stream");
   res.setHeader("Cache-Control", "no-store, no-transform");
   res.setHeader("Connection", "keep-alive");
@@ -4467,7 +4537,7 @@ data: ${JSON.stringify(data)}
       }
     );
     if (!Array.isArray(deck?.slides) || deck.slides.length === 0) {
-      demoRelease(slot.ip);
+      demoRelease(slot);
       send("error", { error: DEMO_UNAVAILABLE_COPY, code: "demo_empty" });
       return res.end();
     }
@@ -4481,7 +4551,7 @@ data: ${JSON.stringify(data)}
     });
     res.end();
   } catch (err) {
-    demoRelease(slot.ip);
+    demoRelease(slot);
     console.error("[demo deck stream] error:", err, visitorErrorMessage(err));
     send("error", { error: DEMO_UNAVAILABLE_COPY, code: "demo_failed" });
     res.end();

@@ -427,6 +427,9 @@ export function SampleDeckViewer({
   tag = 'Sample deck',
   ctaLabel = 'Make one like this — free',
   note = 'Generated from a single prompt — layout, copy, chart and speaker notes included.',
+  // Why these decks instead of the caller's own. Sits under the header so it
+  // survives short windows, where the footer note is hidden.
+  banner = '',
 }) {
   const [deckIndex, setDeckIndex] = useState(() => {
     const i = Number(initialDeck) || 0
@@ -504,6 +507,12 @@ export function SampleDeckViewer({
           ✕ <span>Close</span>
         </button>
       </header>
+
+      {banner ? (
+        <p className="sample-viewer-banner" role="status">
+          {banner}
+        </p>
+      ) : null}
 
       {decks.length > 1 ? (
         <div className="sample-viewer-decks" role="tablist" aria-label="Example decks">
