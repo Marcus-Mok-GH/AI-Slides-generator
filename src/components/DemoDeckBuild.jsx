@@ -237,8 +237,8 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
       <SampleDeckViewer
         decks={[deck]}
         tag="Your preview"
-        ctaLabel="Build the full deck — free"
-        note="Your first three slides, written from your brief. The full deck adds the rest, plus speaker notes, export and sharing."
+        ctaLabel="Keep these slides — free"
+        note="These three slides are yours. Creating an account saves them to your deck library exactly as they are — no rebuild, no second wait."
         initialDeck={0}
         onClose={onClose}
         onSignIn={() => onSignUp?.(prompt)}

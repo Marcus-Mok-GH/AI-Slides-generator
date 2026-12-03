@@ -28,6 +28,7 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
 | Frontend entry | `src/App.jsx`, `src/main.jsx` | React root + bootstrap |
 | Backend entry | `api/index.js` (built) ← `serverless/entry.js` → `server/app.js` | Vercel function bundle ← entrypoint → Express app |
 | Slide generation | `server/generateDeck.js` | Pollinations calls (via `server/llm.js`), prompt engineering |
+| Preview caps | `server/demoLimits.js` | Visitor cookie identity + IP backstop for the free preview |
 | Real-time updates | `server/streamParser.js` | SSE event parsing |
 | Authentication | `server/middleware/auth.js`, `server/routes/auth.js` | Email/password, bcryptjs + JWT stored in localStorage |
 | Database | `server/db.js` | Postgres schema, CRUD operations |
@@ -91,9 +92,10 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   disappear when the list is empty or the database is unavailable.
 - **Signed-out preview**: the landing hero's "Build my deck" builds three real slides of the
   visitor's own brief *before* any account exists (`POST /api/demo/deck`, registered
-  before the auth guard, no DB write, no credits, three slides regardless of the
+  before the auth guard, no DB write, no credits,   three slides regardless of the
   requested length, caps via `DEMO_PER_VISITOR_CAP` / `DEMO_PER_IP_CAP` /
-  `DEMO_DAILY_CAP`, `DEMO_DAILY_CAP=0` pauses it). The cap is counted against an
+  `DEMO_DAILY_CAP` in `server/demoLimits.js` (tested by `tests/demo-limits.test.js`),
+  `DEMO_DAILY_CAP=0` pauses it). The cap is counted against an
   anonymous visitor id in a signed `slideai_preview_visitor` cookie (HMAC key:
   `DEMO_ID_SECRET`, falling back to `JWT_SECRET`), minted on the first preview;
   the IP ceiling is a looser backstop for a client that clears it. Never count by IP alone again — an office or carrier NAT shares
@@ -131,8 +133,13 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   sent to the server) and `LoginPage` renders it in place of the generic sample deck,
   with "Open my preview" reopening it in `SampleDeckViewer`. The account form is a full
   page load, so without this the visitor's own three slides are replaced by a stranger's
-  sample at the moment they decide whether to create the account. `clearPreviewDeck()`
-  runs on a successful sign-in/registration.
+  sample at the moment they decide whether to create the account. Registration claims it
+  (`claimPreviewForAccount`), so once `<App />` mounts it saves those exact slides as the
+  account's first deck (`takePreviewForAccount` → one `POST /api/decks`) and opens them.
+  Never rebuild the preview from the brief on sign-up: the visitor already waited for
+  those slides, and throwing them away for a second, longer build is the friction the
+  preview exists to remove. A visitor with no preview keeps the old path
+  (`armFirstBuild` → queued build); `clearPreviewDeck()` runs on a successful sign-in.
 - **Failed build recovery**: a generation error keeps the visitor's request
   (`failedBuild` in `src/App.jsx`) so `HomePage`'s composer reopens with the
   brief already in it, their options intact and a one-click **Try again**

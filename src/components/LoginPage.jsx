@@ -4,7 +4,7 @@ import {
   requestPasswordReset, resendVerificationCode, resetPassword, verifyEmail,
 } from '../lib/api.js'
 import { SampleDeckCard, SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
-import { clearPreviewDeck, readPreviewDeck } from '../lib/previewDeck.js'
+import { claimPreviewForAccount, clearPreviewDeck, readPreviewDeck } from '../lib/previewDeck.js'
 import './LoginPage.css'
 
 const RESEND_COOLDOWN_SECONDS = 30
@@ -265,8 +265,17 @@ export default function LoginPage() {
         // account menu instead of a wall in front of their first slide. Keep
         // the query string so a ?remix= copy still goes through.
         if (data?.token) {
-          clearPreviewDeck()
-          armFirstBuild()
+          // The visitor already watched their three slides being written, so a
+          // new account keeps them: App saves the preview as the account's
+          // first deck and opens it (`claimPreviewForAccount`). Rebuilding the
+          // deck from the brief here would throw that work away for a second
+          // wait. A visitor with no preview still gets the queued build.
+          if (previewDeck) {
+            claimPreviewForAccount()
+          } else {
+            clearPreviewDeck()
+            armFirstBuild()
+          }
           window.location.replace(appDestination())
           return
         }
@@ -420,8 +429,8 @@ export default function LoginPage() {
         <p className="login-preview-title">{previewDeck.title}</p>
       ) : null}
       <p className="login-preview-note">
-        Built from your brief a moment ago. Creating your account finishes this
-        deck — the slides you asked for, plus speaker notes, export and sharing.
+        Built from your brief a moment ago. Creating your account saves these
+        three slides to your deck library — no rebuild, no second wait.
       </p>
       <button
         type="button"
@@ -499,7 +508,7 @@ export default function LoginPage() {
             </label>
             <span className="login-hint" id="login-idea-hint">
               {idea.trim()
-                ? mode === 'register' && buildIntent
+                ? mode === 'register' && buildIntent && !previewDeck
                   ? 'Saved — creating your account starts building it.'
                   : 'Saved — sign up and this is one click from being built.'
                 : 'Optional. We’ll have it ready for you after you sign in.'}
@@ -772,8 +781,8 @@ export default function LoginPage() {
         <SampleDeckViewer
           decks={[previewDeck]}
           tag="Your preview"
-          ctaLabel="Finish this deck — free"
-          note="Three slides from your brief. Creating your account builds the full deck in the same look, plus speaker notes, export and sharing."
+          ctaLabel="Keep these slides — free"
+          note="Three slides from your brief. Creating your account saves them exactly as they are — ready to edit, export and share."
           initialDeck={0}
           onClose={() => setShowPreviewDeck(false)}
           onSignIn={() => {

@@ -16,6 +16,8 @@
  */
 
 const PREVIEW_KEY = 'slideai:previewDeck'
+/** Sign-up said: this preview becomes the new account's first deck. */
+const CLAIM_KEY = 'slideai:previewToAccount'
 
 /** Copy just what buildSlideDocument reads; anything unrenderable is dropped. */
 function cleanSlide(slide) {
@@ -71,10 +73,42 @@ export function readPreviewDeck() {
   }
 }
 
+/**
+ * A new account was just created in this tab, so the preview is not a teaser
+ * any more: it is the visitor's first deck. `App` reads the claim on mount,
+ * saves those exact slides into the account and opens them — the visitor
+ * already watched them being written, so rebuilding the deck from the brief
+ * would throw that work away for a second, longer wait.
+ */
+export function claimPreviewForAccount() {
+  try {
+    sessionStorage.setItem(CLAIM_KEY, '1')
+  } catch {
+    /* storage blocked; the queued brief still builds a deck */
+  }
+}
+
+/**
+ * The preview the new account should open with, or null. Reading it consumes
+ * the claim, so a second mount (StrictMode, a reload) cannot save it twice.
+ */
+export function takePreviewForAccount() {
+  try {
+    if (sessionStorage.getItem(CLAIM_KEY) !== '1') return null
+    const deck = readPreviewDeck()
+    sessionStorage.removeItem(CLAIM_KEY)
+    sessionStorage.removeItem(PREVIEW_KEY)
+    return deck
+  } catch {
+    return null
+  }
+}
+
 /** Once the visitor has an account the preview is no longer a teaser. */
 export function clearPreviewDeck() {
   try {
     sessionStorage.removeItem(PREVIEW_KEY)
+    sessionStorage.removeItem(CLAIM_KEY)
   } catch {
     /* nothing to clear */
   }

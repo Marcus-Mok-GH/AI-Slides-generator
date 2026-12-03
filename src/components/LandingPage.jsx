@@ -580,8 +580,9 @@ export default function LandingPage() {
           prompt={demoPrompt}
           onClose={() => setDemoPrompt('')}
           onSignUp={(prompt) => {
-            // Same handoff the sign-up screens already understand: the brief
-            // is queued and, once the account exists, the full deck builds.
+            // The brief is queued for the account form. When the visitor
+            // already built a preview, sign-up claims it instead of building
+            // again — see previewDeck.js.
             setDemoPrompt('')
             startWithIdea(prompt || demoPrompt)
           }}

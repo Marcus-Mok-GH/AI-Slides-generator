@@ -23,6 +23,7 @@ import useTheme from './lib/useTheme.js'
 import { lengthFromPrompt, parseLength } from './lib/pricing.js'
 import { deckOptionsFor } from './lib/deckDefaults.js'
 import useCredits from './hooks/useCredits.js'
+import { takePreviewForAccount } from './lib/previewDeck.js'
 import { useAuth } from './context/AuthContext.jsx'
 import MobileNav from './components/MobileNav.jsx'
 import './App.css'
@@ -107,6 +108,8 @@ export default function App() {
   // Cleared per page load: the queued-prompt effect below re-runs whenever the
   // open deck changes, and only one build may come out of one sign-up.
   const autoBuildHandled = useRef(false)
+  // Same rule for the preview a new account inherits: save it once.
+  const previewClaimHandled = useRef(false)
 
   const refreshDecks = useCallback(async () => {
     try {
@@ -150,6 +153,41 @@ export default function App() {
         console.warn('Failed to copy shared deck:', e)
       })
   }, [])
+
+  // A visitor who has just watched their free preview get written creates an
+  // account and should open those exact slides, not a fresh build of the same
+  // brief. Sign-up claims the preview (`claimPreviewForAccount`); this saves it
+  // as their first deck and puts it on the stage — no credits, no second wait.
+  // If anything here fails, the old path still stands: the brief is queued and
+  // the composer can build the full deck.
+  useEffect(() => {
+    if (typeof window === 'undefined' || previewClaimHandled.current) return
+    // A deck named by the URL is a more specific request than the preview.
+    if (deck || routeLoading) return
+    const preview = takePreviewForAccount()
+    if (!preview) return
+    previewClaimHandled.current = true
+    // `cleanDeck` gives the teaser a placeholder id and label for the viewer;
+    // neither may reach the server as the saved deck's id.
+    const adoptable = { ...preview, id: undefined, label: undefined }
+
+    // No cleanup guard: StrictMode runs this effect twice in development, and
+    // cancelling the first save would leave the deck in the account without
+    // ever showing it. The (once-only) claim above is what prevents a second
+    // save, not the effect's lifetime.
+    saveDeckApi(adoptable)
+      .then(({ id }) => {
+        if (!id) return
+        setDeck({ ...preview, id, streaming: false })
+        refreshDecks()
+      })
+      .catch((e) => {
+        // The slides in front of the visitor are real either way; without a
+        // saved id the debounced auto-save retries once the database answers.
+        console.warn('Failed to save the preview deck:', e)
+        setDeck({ ...adoptable, streaming: false })
+      })
+  }, [deck, routeLoading, refreshDecks])
 
   // A visitor can type their deck idea on the sign-in screen. It is queued in
   // localStorage (see LoginPage) so that the first thing they meet after
