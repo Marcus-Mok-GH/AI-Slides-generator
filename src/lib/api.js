@@ -416,10 +416,12 @@ export async function loadSharedDeck(id) {
  * The preview streams: the server writes each slide the moment the generator
  * finishes it, so `onSlide` fires about a third of the way into the wait and
  * the overlay can show the visitor's own slides being designed instead of a
- * shimmer for the whole build. A refusal (too short, capped, paused) arrives as
+ * shimmer for the whole build. `onPartial` fires earlier still, with the title
+ * of the slide currently being written, so the wait has something real in it
+ * from the first few seconds. A refusal (too short, capped, paused) arrives as
  * ordinary JSON before the stream opens and is thrown with its `code` intact.
  */
-export async function buildDemoDeck(prompt, { onMeta, onSlide } = {}) {
+export async function buildDemoDeck(prompt, { onMeta, onSlide, onPartial } = {}) {
   const res = await fetch('/api/demo/deck/stream', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream' },
@@ -459,6 +461,8 @@ export async function buildDemoDeck(prompt, { onMeta, onSlide } = {}) {
     if (event === 'meta') {
       meta = payload
       onMeta?.(payload)
+    } else if (event === 'partial') {
+      onPartial?.(payload)
     } else if (event === 'slide') {
       byIndex.set(payload.index, payload.slide)
       onSlide?.(payload)

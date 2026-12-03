@@ -375,6 +375,14 @@ app.post('/api/demo/deck/stream', async (req, res) => {
       },
       {
         onMeta: (meta) => send('meta', meta),
+        // The title is the first field the model writes for a slide, so
+        // forwarding it lets the overlay show the deck being written instead
+        // of an empty frame for the whole first slide. Only the title travels:
+        // it is all the visitor-facing copy needs, and the finished slide
+        // still arrives as its own `slide` event.
+        onPartial: ({ index, partial }) => {
+          if (partial?.title) send('partial', { index, title: partial.title })
+        },
         onSlide: ({ slide, index }) => send('slide', { slide, index }),
       },
     )

@@ -27,6 +27,50 @@ const STAGES = [
 // Matches DEMO_LENGTH in server/app.js. The preview is always this many slides.
 const DEMO_SLIDES = 3
 
+/**
+ * Deck themes are usually dark, but the model picks the background, so the
+ * writing card's ink comes from the colour it actually chose instead of being
+ * assumed white.
+ */
+function readableInk(hex) {
+  const match = String(hex || '').match(/^#?([0-9a-f]{6})$/i)
+  if (!match) return '#ffffff'
+  const n = parseInt(match[1], 16)
+  const r = (n >> 16) & 255
+  const g = (n >> 8) & 255
+  const b = n & 255
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 > 0.62 ? '#14110f' : '#ffffff'
+}
+
+/**
+ * The slide the model is writing right now, drawn in the deck's own theme.
+ *
+ * The title is the first field it emits for a slide, so this card appears
+ * seconds into the build and the sentence grows as the tokens arrive. It is
+ * the difference between "a spinner" and "an AI writing my deck."
+ */
+function WritingCard({ title, index, theme }) {
+  const background = theme?.background || '#0f0f1a'
+  return (
+    <div
+      className="demo-writing"
+      style={{
+        '--dw-bg': background,
+        '--dw-ink': readableInk(background),
+        '--dw-accent': theme?.accent || '#ff6ea0',
+      }}
+    >
+      <span className="demo-writing-eyebrow">
+        Slide {index + 1} <span aria-hidden>·</span> writing
+      </span>
+      <p className="demo-writing-title">
+        {title}
+        <span className="demo-writing-caret" aria-hidden />
+      </p>
+    </div>
+  )
+}
+
 export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
   const [state, setState] = useState('building') // building | error | ready
   const [error, setError] = useState('')
@@ -37,6 +81,10 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
   // visitor's own deck being designed instead of a shimmer for the whole wait.
   const [slides, setSlides] = useState([])
   const [meta, setMeta] = useState(null)
+  // The slide being written, as `{ index, title }`. Its title arrives before
+  // the slide's HTML does, so the overlay has something real to show for the
+  // first slide instead of a placeholder for the whole wait.
+  const [writing, setWriting] = useState(null)
   // `onClose` is an inline callback in the landing page, so it changes identity
   // whenever that screen re-renders (gallery, activity line). Keeping it in a
   // ref means the scroll lock below is not torn down and re-taken mid-preview,
@@ -82,12 +130,20 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     setDeck(null)
     setSlides([])
     setMeta(null)
+    setWriting(null)
 
     ;(async () => {
       try {
         const built = await buildDemoDeck(prompt, {
           onMeta: (nextMeta) => {
             if (alive) setMeta(nextMeta)
+          },
+          onPartial: ({ index, title } = {}) => {
+            if (!alive) return
+            setWriting({
+              index: Number.isInteger(index) ? index : 0,
+              title: String(title || ''),
+            })
           },
           onSlide: ({ slide, index }) => {
             if (!alive) return
@@ -98,6 +154,9 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
               next[index] = slide
               return next.filter(Boolean)
             })
+            // The finished slide replaces its own in-progress title; a write
+            // for the next slide keeps running.
+            setWriting((prev) => (prev && prev.index === index ? null : prev))
           },
         })
         if (!alive) return
@@ -123,13 +182,21 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     }
   }, [prompt, attempt])
 
+  // A partial can arrive for a field the model has opened but not yet filled,
+  // so an empty title must never replace the shimmer with a blank card.
+  const writingTitle = (writing?.title || '').trim()
+
   // The status follows the real work: the first slide is readable while the
   // rest are still being written, so it must not sit on a timer's guess.
   const statusLine =
     slides.length === 0
-      ? STAGES[stage]
+      ? writingTitle
+        ? `Writing slide 1 of ${DEMO_SLIDES}…`
+        : STAGES[stage]
       : slides.length < DEMO_SLIDES
-        ? `Slide ${slides.length} of ${DEMO_SLIDES} written — designing the next…`
+        ? writingTitle
+          ? `Slide ${slides.length} of ${DEMO_SLIDES} done — writing the next…`
+          : `Slide ${slides.length} of ${DEMO_SLIDES} written — designing the next…`
         : 'Three slides written — setting the finishing touches…'
 
   if (state === 'ready' && deck) {
@@ -210,6 +277,15 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
                   total={DEMO_SLIDES}
                 />
               </div>
+            ) : writingTitle ? (
+              // The deck being written, in its own colours, before any slide is
+              // finished. The frames below are the last resort: they only ever
+              // show for the few seconds before the first title arrives.
+              <WritingCard
+                title={writingTitle}
+                index={writing?.index || 0}
+                theme={meta?.theme}
+              />
             ) : (
               <div className="demo-frames" aria-hidden>
                 {[0, 1, 2].map((i) => (

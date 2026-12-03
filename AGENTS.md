@@ -100,12 +100,15 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
 - **Streaming preview**: the overlay spends the preview on
   `POST /api/demo/deck/stream` (same caps, same three slides, JSON refusals still
   sent before the stream opens) so `streamGenerateDeck` writes each slide out the
-  moment the parser closes it. `buildDemoDeck(prompt, { onMeta, onSlide })` in
-  `src/lib/api.js` reads the SSE frames and renders each slide in `SlideCanvas`
-  while the rest are still being designed; a dropped stream still resolves with
-  the slides that arrived. Never make the preview wait for all three again — the
-  first slide is the product's only proof, and it is not worth a full build's
-  wait. `POST /api/demo/deck` remains the non-streaming endpoint.
+  moment the parser closes it. `buildDemoDeck(prompt, { onMeta, onSlide, onPartial })`
+  in `src/lib/api.js` reads the SSE frames and renders each slide in
+  `SlideCanvas` while the rest are still being designed; `onPartial` carries the
+  title of the slide being written, which the overlay draws in the deck's own
+  colours so the first seconds of a build show work instead of an empty frame.
+  A dropped stream still resolves with the slides that arrived. Never make the
+  preview wait for all three again — the first slide is the product's only
+  proof, and it is not worth a full build's wait. `POST /api/demo/deck` remains
+  the non-streaming endpoint.
 - **Queued deck idea**: `LoginPage` stores the visitor's optional "What are you presenting?" text in
   `localStorage` under `slideai:queuedPrompt`; the mount effect in `src/App.jsx` hands it to
   `HomePage`'s imperative `applyPrompt` and only clears the key once the composer has taken the text. Do not clear it before applying — that effect runs twice under StrictMode.
