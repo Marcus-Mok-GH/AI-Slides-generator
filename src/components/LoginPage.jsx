@@ -411,6 +411,11 @@ export default function LoginPage() {
     },
   }[mode]
 
+  // The brief field belongs to a visitor who has not built anything yet. With
+  // a preview in hand the slides are what the account saves, so the field is
+  // left out on the sign-up form rather than taking text nothing will build.
+  const showIdeaField = !previewDeck && (mode === 'login' || mode === 'register')
+
   // The visitor's own preview, in place of the generic sample: the same three
   // slides they watched being written, with a way back into the full viewer for
   // anyone who wants another look before creating the account.
@@ -489,7 +494,12 @@ export default function LoginPage() {
         <h1 className="login-title">{copy.title}</h1>
         <p className="login-subtitle">{copy.sub}</p>
 
-        {mode === 'login' || mode === 'register' ? (
+        {/* A visitor who already built a preview has settled their brief: the
+            account keeps those three slides exactly as they are, so an editable
+            brief here would collect an edit that sign-up never uses. Ask only
+            for the email and the password, and let the preview panel beside the
+            form carry the reassurance. */}
+        {showIdeaField ? (
           <div className="login-idea">
             <label className="login-field">
               <span className="login-label">What are you presenting?</span>
