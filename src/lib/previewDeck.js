@@ -29,6 +29,10 @@ function cleanSlide(slide) {
   if (typeof slide.css === 'string') clean.css = slide.css
   if (Array.isArray(slide.charts)) clean.charts = slide.charts
   if (typeof slide.notes === 'string') clean.notes = slide.notes
+  // Generated slides carry their script as `speakerNotes` (the studio's field),
+  // while the built-in sample decks use `notes`. Keep both so the preview's
+  // Notes button is not blank and the adopted deck keeps its speaker notes.
+  if (typeof slide.speakerNotes === 'string') clean.speakerNotes = slide.speakerNotes
   return clean
 }
 

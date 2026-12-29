@@ -544,7 +544,7 @@ export function SampleDeckViewer({
             <span className="sample-notes-label">Speaker notes</span>
             <span className="sample-notes-slide">Slide {index + 1}</span>
           </div>
-          <p className="sample-notes-text">{slide.notes}</p>
+          <p className="sample-notes-text">{slide.notes || slide.speakerNotes || ''}</p>
         </div>
       ) : null}
 
