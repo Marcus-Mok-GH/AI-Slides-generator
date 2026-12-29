@@ -55,7 +55,7 @@ function useStageScale(el) {
  * which fires `fullscreenchange` and closes this overlay; without fullscreen
  * the same Escape key closes it directly.
  */
-function Presentation({ slides, theme, deckTitle, index, onGo, onClose }) {
+export function Presentation({ slides, theme, deckTitle, index, onGo, onClose }) {
   const overlayRef = useRef(null)
   const stageRef = useRef(null)
   const [scale, setScale] = useState(0)

@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import HtmlSlide from './HtmlSlide.jsx'
+import { Presentation } from './SharedDeckPage.jsx'
 import './SampleDeck.css'
 
 /**
@@ -437,6 +438,11 @@ export function SampleDeckViewer({
   })
   const [index, setIndex] = useState(0)
   const [notesOpen, setNotesOpen] = useState(false)
+  // Full-screen present mode, the same one the shared page and the studio
+  // use. A visitor judging the product answers "will this look good on a
+  // projector?" before they will make an account, so the preview has to let
+  // them try it instead of only describing it in a feature list.
+  const [presenting, setPresenting] = useState(false)
   const closeRef = useRef(null)
   // Same reason as the preview overlay: the parent passes an inline onClose,
   // and a parent re-render must not re-run the scroll-lock effect (which would
@@ -456,6 +462,9 @@ export function SampleDeckViewer({
     setIndex(0)
   }
 
+  // Stable identity: Presentation's fullscreen/scroll-lock effect depends on it.
+  const closePresentation = useCallback(() => setPresenting(false), [])
+
   useEffect(() => {
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
@@ -463,6 +472,9 @@ export function SampleDeckViewer({
 
     function onKeyDown(e) {
       if (e.key === 'Escape') {
+        // Present mode owns Escape while it is up; it exits fullscreen and
+        // closes itself without taking the viewer down with it.
+        if (presenting) return
         e.preventDefault()
         onCloseRef.current?.()
       } else if (e.key === 'ArrowRight') {
@@ -471,9 +483,12 @@ export function SampleDeckViewer({
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault()
         go(-1)
-      } else if (e.key === 'n' || e.key === 'N') {
+      } else if ((e.key === 'n' || e.key === 'N') && !presenting) {
         e.preventDefault()
         setNotesOpen((v) => !v)
+      } else if ((e.key === 'f' || e.key === 'F') && !presenting) {
+        e.preventDefault()
+        setPresenting(true)
       }
     }
 
@@ -482,7 +497,7 @@ export function SampleDeckViewer({
       window.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
     }
-  }, [slideCount])
+  }, [slideCount, presenting])
 
   return (
     <div
@@ -582,6 +597,14 @@ export function SampleDeckViewer({
           >
             {notesOpen ? 'Hide notes' : 'Notes'}
           </button>
+          <button
+            type="button"
+            className="sample-notes-btn sample-present-btn"
+            onClick={() => setPresenting(true)}
+            title="Present full screen (F)"
+          >
+            Present
+          </button>
         </div>
 
         <p className="sample-viewer-note">{note}</p>
@@ -597,6 +620,17 @@ export function SampleDeckViewer({
           {ctaLabel}
         </button>
       </div>
+
+      {presenting ? (
+        <Presentation
+          slides={deck.slides}
+          theme={deck.theme}
+          deckTitle={deck.title}
+          index={index}
+          onGo={go}
+          onClose={closePresentation}
+        />
+      ) : null}
     </div>
   )
 }
