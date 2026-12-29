@@ -20,7 +20,7 @@ import {
   loadDecks,
 } from './lib/api.js'
 import useTheme from './lib/useTheme.js'
-import { lengthFromPrompt, parseLength } from './lib/pricing.js'
+import { deckCostCents, lengthFromPrompt, parseLength } from './lib/pricing.js'
 import { deckOptionsFor } from './lib/deckDefaults.js'
 import useCredits from './hooks/useCredits.js'
 import { takePreviewForAccount } from './lib/previewDeck.js'
@@ -110,6 +110,10 @@ export default function App() {
   const autoBuildHandled = useRef(false)
   // Same rule for the preview a new account inherits: save it once.
   const previewClaimHandled = useRef(false)
+  // The free preview is three slides by design. Its brief is still known, so a
+  // new account gets offered the full-length deck from that same brief while
+  // it is looking at its preview — `{ id, prompt, options, slides, costCents }`.
+  const [previewOffer, setPreviewOffer] = useState(null)
 
   const refreshDecks = useCallback(async () => {
     try {
@@ -179,6 +183,21 @@ export default function App() {
       .then(({ id }) => {
         if (!id) return
         setDeck({ ...preview, id, streaming: false })
+        // The brief asked for a whole deck; the preview answered with three
+        // slides. Keep the brief on this deck so the viewer can offer the
+        // rest in one click, at the price the composer would charge.
+        const brief = (preview.prompt || '').trim()
+        const options = brief ? deckOptionsFor(brief) : null
+        const slides = options ? parseLength(options.length) : 0
+        if (brief && slides > 3) {
+          setPreviewOffer({
+            id,
+            prompt: brief,
+            options,
+            slides,
+            costCents: deckCostCents(options.length),
+          })
+        }
         refreshDecks()
       })
       .catch((e) => {
@@ -661,7 +680,13 @@ export default function App() {
         onDeckChange={setDeck}
         onBack={() => {
           setDeck(null)
+          setPreviewOffer(null)
           refreshDecks()
+        }}
+        previewOffer={previewOffer && deck.id === previewOffer.id ? previewOffer : null}
+        onBuildFromPreview={(offer) => {
+          setPreviewOffer(null)
+          handleGenerate({ prompt: offer.prompt, ...offer.options })
         }}
       />
     )

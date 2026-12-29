@@ -5,6 +5,7 @@ import ThumbPreview from './ThumbPreview.jsx'
 import { getAuthHeaders } from '../lib/api.js'
 import { exportDeckToPdf, exportDeckToPptx } from '../lib/exportDeck.js'
 import { slugify } from '../lib/deckName.js'
+import { NEW_USER_CENTS } from '../lib/pricing.js'
 import './SlideViewer.css'
 
 /* ----------------------------------------------------------------
@@ -469,8 +470,23 @@ function RailItemBase({ slide, index, total, theme, deckTitle, active, compact, 
    during streaming the deck object is replaced on every event. */
 const RailItem = memo(RailItemBase)
 
-export default function SlideViewer({ deck, savingState, onDeckChange, onBack }) {
+/** Whole-dollar amounts read better as "$5" than "$5.00". */
+function shortMoney(cents) {
+  const dollars = cents / 100
+  return Number.isInteger(dollars) ? `$${dollars}` : `$${dollars.toFixed(2)}`
+}
+
+export default function SlideViewer({
+  deck,
+  savingState,
+  onDeckChange,
+  onBack,
+  previewOffer = null,
+  onBuildFromPreview,
+}) {
   const [active, setActive] = useState(0)
+  // The full-deck offer can be waved off; a different offer brings it back.
+  const [offerDismissed, setOfferDismissed] = useState(false)
   const [editing, setEditing] = useState(false)
   const [showNotes, setShowNotes] = useState(false)
   const [presenting, setPresenting] = useState(false)
@@ -613,6 +629,7 @@ export default function SlideViewer({ deck, savingState, onDeckChange, onBack })
   }
 
   const isStreaming = !!deck.streaming
+  const showOffer = !!previewOffer && !offerDismissed && !isStreaming
   const slideCount = deck.slides.length
   const expectedCount = deck.expectedCount || slideCount
   const completedCount = deck.slides.reduce(
@@ -642,6 +659,10 @@ export default function SlideViewer({ deck, savingState, onDeckChange, onBack })
 
   // A fresh generation follows from its first slide; a different saved deck
   // starts at slide 1; finishing a stream keeps the slide you were on.
+  useEffect(() => {
+    setOfferDismissed(false)
+  }, [previewOffer?.id])
+
   const wasStreamingRef = useRef(false)
   useEffect(() => {
     const wasStreaming = wasStreamingRef.current
@@ -931,6 +952,41 @@ export default function SlideViewer({ deck, savingState, onDeckChange, onBack })
           </div>
         </div>
       </header>
+
+      {/* The free preview a new account starts with is three slides while its
+          brief asked for a whole deck. Offer the rest right here, with the
+          price and where the credits come from spelled out. */}
+      {showOffer ? (
+        <div className="preview-offer" role="region" aria-label="Full deck offer">
+          <div className="preview-offer-copy">
+            <span className="preview-offer-kicker">Your free preview</span>
+            <p className="preview-offer-text">
+              This deck holds the three slides from your brief. Build the full{' '}
+              <strong>{previewOffer.slides}-slide deck</strong> from the same brief for{' '}
+              {shortMoney(previewOffer.costCents)} — paid from your{' '}
+              {shortMoney(NEW_USER_CENTS)} of welcome credits.
+            </p>
+          </div>
+          <div className="preview-offer-actions">
+            <button
+              type="button"
+              className="preview-offer-build"
+              onClick={() => onBuildFromPreview?.(previewOffer)}
+            >
+              Build the full {previewOffer.slides}-slide deck
+            </button>
+            <button
+              type="button"
+              className="preview-offer-dismiss"
+              onClick={() => setOfferDismissed(true)}
+              aria-label="Dismiss this offer"
+              title="Dismiss"
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       <div className={`viewer-body ${editing && !isStreaming ? 'with-editor' : ''}`}>
         <aside className="viewer-side">

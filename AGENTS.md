@@ -140,6 +140,12 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   those slides, and throwing them away for a second, longer build is the friction the
   preview exists to remove. A visitor with no preview keeps the old path
   (`armFirstBuild` → queued build); `clearPreviewDeck()` runs on a successful sign-in.
+  The adopted preview keeps its brief (`deck.prompt`), and `App` hands
+  `SlideViewer` a `previewOffer` (`{ id, prompt, options, slides, costCents }`)
+  for that deck only: a dismissible strip under the bar offers the full-length
+  deck from the same brief in one click (`onBuildFromPreview` → `handleGenerate`
+  with `deckOptionsFor(prompt)`), priced by `deckCostCents`. It never charges on
+  its own, and is skipped when the brief asks for three slides or fewer.
 - **Failed build recovery**: a generation error keeps the visitor's request
   (`failedBuild` in `src/App.jsx`) so `HomePage`'s composer reopens with the
   brief already in it, their options intact and a one-click **Try again**
