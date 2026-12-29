@@ -378,7 +378,11 @@ export default function SharedDeckPage({ deckId }) {
   return (
     <div className="shared">
       <header className="shared-bar">
-        <a className="shared-brand" href="/app" aria-label="SlideAI home">
+        {/* `/`, not `/app`: a share link is usually opened by someone with no
+            account, and `/app` would drop them on a sign-in form instead of
+            the page that explains what SlideAI is. Signed-in visitors still
+            land in the studio from `/`. */}
+        <a className="shared-brand" href="/" aria-label="SlideAI home">
           <span className="shared-brand-mark">S</span>
           <span className="shared-brand-name">
             slide<b>ai</b>
