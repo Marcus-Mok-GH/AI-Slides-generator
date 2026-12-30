@@ -363,8 +363,8 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
               </button>
             </div>
             <p className="demo-fine">
-              Slides appear as they are written. Nothing is saved until you sign up,
-              and nothing is charged.
+              This preview usually takes about a minute. Nothing is charged, and if
+              you skip ahead your brief comes with you.
             </p>
           </>
         )}
