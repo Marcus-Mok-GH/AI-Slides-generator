@@ -25,6 +25,9 @@ import { BASE_DECK_CENTS, deckCostCents } from '../src/lib/pricing.js'
 import { authMiddleware, optionalAuthMiddleware } from './middleware/auth.js'
 import authRouter from './routes/auth.js'
 import { isEmailConfigured } from './mailer.js'
+import { absoluteUrl, genericCard, renderShareHtml } from './shareMeta.js'
+import fs from 'node:fs'
+import path from 'node:path'
 
 const app = express()
 app.use(express.json({ limit: '50mb' }))
@@ -148,6 +151,62 @@ app.get('/api/shared/decks/:id', async (req, res) => {
       return res.status(503).json({ error: 'Database unavailable' })
     }
     res.status(500).json({ error: err?.message || 'Failed to load shared deck' })
+  }
+})
+/**
+ * GET /share/:id — the shell HTML with that deck's social card spliced in.
+ *
+ * Link unfurls read static HTML only — no crawler runs the React app — so a
+ * shared link answered with the plain shell unfurls as a bare URL. This route
+ * renders the same shell with og:title / og:description naming the deck, which
+ * is what a recipient sees in chat before they decide to tap. The shell itself
+ * is injected at build time (`__SHELL_HTML__`, scripts/build-api.mjs); in dev
+ * it is read from disk. The database is optional: a failed lookup answers with
+ * the generic card rather than an error, so a share link can never 5xx, and a
+ * missing id is indistinguishable from a database outage (unlisted ids stay
+ * private). Vercel routes /share/:id here before the SPA catch-all.
+ */
+let _shellCache = null
+function shellHtml() {
+  if (_shellCache) return _shellCache
+  if (globalThis.__SHELL_HTML__) return (_shellCache = globalThis.__SHELL_HTML__)
+  for (const candidate of ['dist/index.html', 'index.html']) {
+    try {
+      return (_shellCache = fs.readFileSync(path.join(process.cwd(), candidate), 'utf8'))
+    } catch { /* try the next candidate */ }
+  }
+  return null
+}
+
+app.get('/share/:id', async (req, res) => {
+  const url = absoluteUrl(req, `/share/${encodeURIComponent(req.params.id)}`)
+  const headers = { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, max-age=0, s-maxage=60' }
+  const shell = shellHtml()
+  if (!shell) {
+    // Last resort only — the build always injects the shell, and dev reads it
+    // from disk. Still a 200, still a real card, so the link never breaks.
+    console.warn('[share card] no shell HTML available — serving a bare card')
+    return res.set(headers).send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8">${genericCard({
+        imageUrl: absoluteUrl(req, '/og-card.png'),
+        url,
+      })}</head><body></body></html>`,
+    )
+  }
+  try {
+    const deck = await getDeckById(req.params.id)
+    const html = renderShareHtml(shell, {
+      deckTitle: deck?.title || null,
+      description: deck?.subtitle || null,
+      imageUrl: absoluteUrl(req, '/og-card.png'),
+      url,
+    })
+    res.set(headers).send(html)
+  } catch (err) {
+    // Database down, unknown id, anything at all: the generic card still boots
+    // the app, and SharedDeckPage takes over client-side.
+    if (!isDbError(err)) console.error('[share card] error:', err)
+    res.set(headers).send(renderShareHtml(shell, { imageUrl: absoluteUrl(req, '/og-card.png'), url }))
   }
 })
 

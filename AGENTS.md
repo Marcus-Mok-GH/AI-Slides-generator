@@ -177,7 +177,20 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
 - **Public landing page**: `LandingPage.jsx` renders for signed-out visitors on
   `/`, while `/login`, `/app/*` and `/agentfive` go straight to `LoginPage`
   (`wantsSignIn()` in `AuthGuard.jsx`). Landing CTAs navigate with a full page
-  load (`/login?start=1`, `/login?signin=1`) because routing lives outside App.
+  load (`/login?start=1`, `/login?signin=1`) because routing lives outside App.- **Share-link unfurl**: `GET /share/:id` (server/app.js) answers with the built
+  shell plus a deck-specific social card — crawlers do not run the React app, so
+  the meta tags must be static HTML. `server/shareMeta.js` builds the card and
+  splices it into the shell between the `<!-- social:card -->` …
+  `<!-- /social:card -->` markers that wrap the generic card in `index.html`;
+  keep those markers intact when editing the shell. The shell reaches the
+  production bundle as a build-time constant (`globalThis.__SHELL_HTML__`,
+  injected by `scripts/build-api.mjs` from `dist/index.html`); dev falls back to
+  reading it from disk. The route must never 5xx: unknown id, missing deck or
+  database outage all answer with the generic card, and a missing id is
+  indistinguishable from an outage. `vercel.json` routes `/share/:id` to the
+  function before the SPA catch-all. `public/og-card.png` (1200×630) is the
+  card image; the static block ships a relative `og:image`, the dynamic block an
+  absolute one built from proxy headers.
 - **Viewer rail**: rail + mobile strip share one `RailItem` in `SlideViewer.jsx`
   rendering live 16:9 iframe thumbnails (`ThumbPreview.jsx`). Thumbs mount lazily
   (IntersectionObserver) and scale the 1280×720 canvas to the box width

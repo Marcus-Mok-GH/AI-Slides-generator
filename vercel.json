@@ -7,6 +7,7 @@
     { "source": "/api/health", "destination": "/api/health.mjs" },
     { "source": "/api/diag", "destination": "/api/diag.mjs" },
     { "source": "/api/(.*)", "destination": "/api/index.js" },
+    { "source": "/share/:id", "destination": "/api/index.js" },
     { "source": "/((?!assets|favicon\\.ico|.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
   ],
   "functions": {

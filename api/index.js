@@ -239,8 +239,8 @@ function llmHeaders(extra = {}) {
   headers.Authorization = `Bearer ${key}`;
   return headers;
 }
-function llmUrl(path) {
-  return `${LLM_BASE}${path}`;
+function llmUrl(path2) {
+  return `${LLM_BASE}${path2}`;
 }
 function llmError(status, body) {
   let detail = body || "";
@@ -2647,7 +2647,7 @@ function renderLine(chart, primary, accent) {
     const y = padT + innerH - (d.value - min) / range * innerH;
     return [x, y];
   });
-  const path = points.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
+  const path2 = points.map((p, i) => `${i === 0 ? "M" : "L"}${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ");
   const area = `M${points[0][0].toFixed(1)},${(padT + innerH).toFixed(1)} ` + points.map((p) => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(" ") + ` L${points[points.length - 1][0].toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
   const yTicks = 4;
   let grid = "";
@@ -2667,7 +2667,7 @@ function renderLine(chart, primary, accent) {
 ${chartTitle(chart.title)}
 ${grid}
 <path d="${area}" fill="${primary}" fill-opacity="0.18" />
-<path d="${path}" fill="none" stroke="${primary}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+<path d="${path2}" fill="none" stroke="${primary}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
 ${dots}
 ${labels}
 </svg>`;
@@ -2691,8 +2691,8 @@ function renderPie(chart, primary, accent) {
     const y1 = cy + r * Math.sin(angle);
     const x2 = cx + r * Math.cos(next);
     const y2 = cy + r * Math.sin(next);
-    const path = `M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z`;
-    slices += `<path d="${path}" fill="${colors[i % colors.length]}" stroke="var(--bg,#0f0f1a)" stroke-width="2" />`;
+    const path2 = `M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${large} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z`;
+    slices += `<path d="${path2}" fill="${colors[i % colors.length]}" stroke="var(--bg,#0f0f1a)" stroke-width="2" />`;
     const ly = chart.title ? 64 + i * 30 : 32 + i * 30;
     legend += `<rect x="380" y="${ly}" width="14" height="14" rx="3" fill="${colors[i % colors.length]}" />`;
     legend += `<text x="404" y="${ly + 12}" font-family="Inter, system-ui, sans-serif" font-size="14" fill="currentColor">${escapeXml(d.label)} <tspan opacity="0.6">${Math.round(frac * 100)}%</tspan></text>`;
@@ -4343,7 +4343,68 @@ router.get("/me", async (req, res) => {
 });
 var auth_default = router;
 
+// server/shareMeta.js
+function escapeHtml(value) {
+  return String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+var DEFAULT_TITLE = "SlideAI \u2014 your idea, made slide-ready";
+var DEFAULT_DESCRIPTION = "SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links.";
+function socialBlock({ title, description, imageUrl, url }) {
+  const lines = [
+    "<!-- social:card -->",
+    '<meta property="og:type" content="website" />',
+    '<meta property="og:site_name" content="SlideAI" />',
+    `<meta property="og:title" content="${escapeHtml(title)}" />`,
+    `<meta property="og:description" content="${escapeHtml(description)}" />`,
+    `<meta property="og:image" content="${escapeHtml(imageUrl)}" />`,
+    '<meta property="og:image:width" content="1200" />',
+    '<meta property="og:image:height" content="630" />'
+  ];
+  if (url) lines.push(`<meta property="og:url" content="${escapeHtml(url)}" />`);
+  lines.push(
+    '<meta name="twitter:card" content="summary_large_image" />',
+    `<meta name="twitter:title" content="${escapeHtml(title)}" />`,
+    `<meta name="twitter:description" content="${escapeHtml(description)}" />`,
+    `<meta name="twitter:image" content="${escapeHtml(imageUrl)}" />`,
+    "<!-- /social:card -->"
+  );
+  return lines.join("\n    ");
+}
+function genericCard({ imageUrl, url } = {}) {
+  return socialBlock({ title: DEFAULT_TITLE, description: DEFAULT_DESCRIPTION, imageUrl, url });
+}
+function renderShareHtml(shellHtml2, { deckTitle, description, imageUrl, url } = {}) {
+  const isDeck = Boolean(deckTitle);
+  const block = socialBlock({
+    title: isDeck ? `${deckTitle} \u2014 SlideAI` : DEFAULT_TITLE,
+    description: description || DEFAULT_DESCRIPTION,
+    imageUrl: imageUrl || "/og-card.png",
+    url
+  });
+  const OPEN = "<!-- social:card -->";
+  const CLOSE = "<!-- /social:card -->";
+  const start = shellHtml2.indexOf(OPEN);
+  const end = shellHtml2.indexOf(CLOSE);
+  if (start === -1 || end === -1 || end < start) {
+    throw new Error("shareMeta: shell HTML is missing the social:card markers");
+  }
+  let html = shellHtml2.slice(0, start) + block + shellHtml2.slice(end + CLOSE.length);
+  if (isDeck) {
+    html = html.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(`${deckTitle} \u2014 SlideAI`)}</title>`);
+  }
+  return html;
+}
+function absoluteUrl(req, path2 = "/") {
+  const forwardedHost = req.headers["x-forwarded-host"];
+  const host = (Array.isArray(forwardedHost) ? forwardedHost[0] : forwardedHost) || req.headers.host || "localhost:3001";
+  const forwardedProto = req.headers["x-forwarded-proto"];
+  const proto = (Array.isArray(forwardedProto) ? forwardedProto[0] : forwardedProto) || "https";
+  return `${proto}://${host}${path2}`;
+}
+
 // server/app.js
+var import_node_fs = __toESM(require("node:fs"), 1);
+var import_node_path = __toESM(require("node:path"), 1);
 var app = (0, import_express2.default)();
 app.use(import_express2.default.json({ limit: "50mb" }));
 app.use((_req, _res, next) => {
@@ -4425,6 +4486,45 @@ app.get("/api/shared/decks/:id", async (req, res) => {
       return res.status(503).json({ error: "Database unavailable" });
     }
     res.status(500).json({ error: err?.message || "Failed to load shared deck" });
+  }
+});
+var _shellCache = null;
+function shellHtml() {
+  if (_shellCache) return _shellCache;
+  if ('<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-gz6xlecP.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n') return _shellCache = '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-gz6xlecP.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n';
+  for (const candidate of ["dist/index.html", "index.html"]) {
+    try {
+      return _shellCache = import_node_fs.default.readFileSync(import_node_path.default.join(process.cwd(), candidate), "utf8");
+    } catch {
+    }
+  }
+  return null;
+}
+app.get("/share/:id", async (req, res) => {
+  const url = absoluteUrl(req, `/share/${encodeURIComponent(req.params.id)}`);
+  const headers = { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=0, s-maxage=60" };
+  const shell = shellHtml();
+  if (!shell) {
+    console.warn("[share card] no shell HTML available \u2014 serving a bare card");
+    return res.set(headers).send(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8">${genericCard({
+        imageUrl: absoluteUrl(req, "/og-card.png"),
+        url
+      })}</head><body></body></html>`
+    );
+  }
+  try {
+    const deck = await getDeckById(req.params.id);
+    const html = renderShareHtml(shell, {
+      deckTitle: deck?.title || null,
+      description: deck?.subtitle || null,
+      imageUrl: absoluteUrl(req, "/og-card.png"),
+      url
+    });
+    res.set(headers).send(html);
+  } catch (err) {
+    if (!isDbError(err)) console.error("[share card] error:", err);
+    res.set(headers).send(renderShareHtml(shell, { imageUrl: absoluteUrl(req, "/og-card.png"), url }));
   }
 });
 app.get("/api/gallery", async (_req, res) => {
