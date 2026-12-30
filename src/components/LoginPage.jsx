@@ -178,10 +178,20 @@ export default function LoginPage() {
           setError('')
           setLoading(true)
           try {
-            await loginWithGoogle(credential)
+            const data = await loginWithGoogle(credential)
+            // Google is a sign-up path too, not only a sign-in. Keep the same
+            // hand-off the email form makes, or the preview the visitor just
+            // watched gets thrown away at the moment this form promised to
+            // save it. A new account with a queued idea still builds it.
+            if (previewDeck) {
+              claimPreviewForAccount()
+            } else {
+              clearPreviewDeck()
+              if (data?.newAccount) armFirstBuild()
+            }
+            window.location.replace(appDestination())
           } catch (err) {
             setError(err?.message || 'Google sign-in failed')
-          } finally {
             setLoading(false)
           }
         },
@@ -224,7 +234,9 @@ export default function LoginPage() {
   function armFirstBuild() {
     if (!buildIntent) return
     try {
-      const prompt = idea.trim() || localStorage.getItem(QUEUED_PROMPT_KEY) || ''
+      // Storage first: the Google callback captures an earlier render, and
+      // updateIdea writes every edit there, so this is always the latest text.
+      const prompt = localStorage.getItem(QUEUED_PROMPT_KEY) || idea.trim() || ''
       if (!prompt) return
       localStorage.setItem(QUEUED_PROMPT_KEY, prompt)
       localStorage.setItem(AUTO_BUILD_KEY, prompt)

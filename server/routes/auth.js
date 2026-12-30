@@ -384,7 +384,9 @@ router.post('/google', async (req, res) => {
     // through Google seamlessly; a new email gets a passwordless account.
     // Google has already proven the address, so the account is verified.
     let user = await findUserByEmail(email)
+    let newAccount = false
     if (!user) {
+      newAccount = true
       const id = (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function')
         ? crypto.randomUUID()
         : `u_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
@@ -403,7 +405,9 @@ router.post('/google', async (req, res) => {
     }
 
     await updateUserLastLogin(user.id)
-    res.json(sessionPayload(user))
+    // The client uses this to tell a new Google sign-up from a returning
+    // sign-in: only a new account should start the visitor's queued deck.
+    res.json({ ...sessionPayload(user), newAccount })
   } catch (err) {
     console.error('[auth/google] error:', err)
     res.status(401).json({ error: err?.message || 'Google sign-in failed' })
