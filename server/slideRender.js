@@ -1,4 +1,4 @@
-import { buildSlideDocument } from '../src/lib/slideDocument.js'
+import { buildSlideDocument, retireObscuredFooter } from '../src/lib/slideDocument.js'
 
 export const SLIDE_W = 1280
 export const SLIDE_H = 720
@@ -57,6 +57,7 @@ export async function renderSlideImages(deck) {
       await page.setContent(exportDocument(deck, slides[i], i, slides.length), {
         waitUntil: 'load',
       })
+      await page.evaluate(`(${retireObscuredFooter.toString()})(document)`)
       const buffer = await page.screenshot({ type: 'png' })
       images.push(buffer.toString('base64'))
     }

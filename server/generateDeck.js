@@ -122,7 +122,11 @@ ${planBlock ? `${planBlock}\n\n` : ''}DESIGN LAW — follow strictly:
    - Use CSS vars --bg, --primary, --accent, --fg, --muted, --soft, --softer,
      and --hairline. No speaker notes, footers, or page numbers on screen.
    - The host provides Inter, a body reset, ambient gradient blobs, an icon sprite,
-     chart replacement, and an automatic footer.
+     chart replacement, and an automatic footer (deck title left, page number right).
+   - That footer owns the bottom 48 px of the canvas. Keep all of your own text and
+     graphics above it: leave at least 56 px of clear space at the bottom of every
+     slide (e.g. padding-bottom >= 56px). Never draw a footer, caption strip, or
+     page number of your own in that band.
 
 DESIGN MANDATE — full creative freedom, zero templates:
 - Invent a unique composition for every slide. No two slides should share the same structure.
@@ -158,6 +162,8 @@ HTML / CSS HARD CONSTRAINTS (1280×720 sandbox):
 - "html" starts with <div class="slide"> and has one root element.
 - Forbidden tags: <html>, <head>, <body>, <script>, <link>, <style>, <img>, <iframe>.
 - No external assets. No speaker notes on screen. No page numbers or footer.
+- The host adds an automatic footer in the bottom 48 px — keep your content above it
+  (leave >= 56 px clear at the bottom; never draw in that band).
 - "css" is scoped to .slide selectors. No @import, no external url().
 - Use --bg, --primary, --accent, --fg, --muted, --soft, --softer, --hairline.
 

@@ -621,7 +621,11 @@ ${planBlock ? `${planBlock}
    - Use CSS vars --bg, --primary, --accent, --fg, --muted, --soft, --softer,
      and --hairline. No speaker notes, footers, or page numbers on screen.
    - The host provides Inter, a body reset, ambient gradient blobs, an icon sprite,
-     chart replacement, and an automatic footer.
+     chart replacement, and an automatic footer (deck title left, page number right).
+   - That footer owns the bottom 48 px of the canvas. Keep all of your own text and
+     graphics above it: leave at least 56 px of clear space at the bottom of every
+     slide (e.g. padding-bottom >= 56px). Never draw a footer, caption strip, or
+     page number of your own in that band.
 
 DESIGN MANDATE \u2014 full creative freedom, zero templates:
 - Invent a unique composition for every slide. No two slides should share the same structure.
@@ -656,6 +660,8 @@ HTML / CSS HARD CONSTRAINTS (1280\xD7720 sandbox):
 - "html" starts with <div class="slide"> and has one root element.
 - Forbidden tags: <html>, <head>, <body>, <script>, <link>, <style>, <img>, <iframe>.
 - No external assets. No speaker notes on screen. No page numbers or footer.
+- The host adds an automatic footer in the bottom 48 px \u2014 keep your content above it
+  (leave >= 56 px clear at the bottom; never draw in that band).
 - "css" is scoped to .slide selectors. No @import, no external url().
 - Use --bg, --primary, --accent, --fg, --muted, --soft, --softer, --hairline.
 
@@ -2855,6 +2861,8 @@ function buildDocument({
   }
   .__footer-num { font-weight: 600; color: rgba(255,255,255,0.65); }
   .__footer-sep { opacity: 0.4; margin: 0 4px; }
+  /* Retired by retireObscuredFooter() when the slide's own text fills this band */
+  .__page-footer.is-retired { display: none; }
 
   /* Default .slide layer sits above hero image and decorations */
   .slide {
@@ -3311,6 +3319,34 @@ function buildSlideDocument(slide, theme, opts = {}) {
     deckTitle: opts.deckTitle
   });
 }
+function retireObscuredFooter(doc) {
+  const HIDDEN = "is-retired";
+  const footer = doc && doc.body && doc.body.querySelector ? doc.body.querySelector(".__page-footer") : null;
+  if (!footer) return false;
+  footer.classList.remove(HIDDEN);
+  const zone = footer.getBoundingClientRect();
+  if (!zone || zone.width <= 0 || zone.height <= 0) return false;
+  const content = doc.body.querySelector(".slide") || doc.body;
+  const range = doc.createRange();
+  const walker = doc.createTreeWalker(content, 4);
+  let node = walker.nextNode();
+  while (node) {
+    if (node.nodeValue && node.nodeValue.trim() && !footer.contains(node)) {
+      range.selectNodeContents(node);
+      const rects = range.getClientRects();
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i];
+        if (r.width <= 0 || r.height <= 0) continue;
+        if (r.right > zone.left && r.left < zone.right && r.bottom > zone.top && r.top < zone.bottom) {
+          footer.classList.add(HIDDEN);
+          return true;
+        }
+      }
+    }
+    node = walker.nextNode();
+  }
+  return false;
+}
 
 // server/slideRender.js
 var SLIDE_W2 = 1280;
@@ -3356,6 +3392,7 @@ async function renderSlideImages(deck) {
       await page2.setContent(exportDocument(deck, slides[i], i, slides.length), {
         waitUntil: "load"
       });
+      await page2.evaluate(`(${retireObscuredFooter.toString()})(document)`);
       const buffer = await page2.screenshot({ type: "png" });
       images.push(buffer.toString("base64"));
     }
@@ -4491,7 +4528,7 @@ app.get("/api/shared/decks/:id", async (req, res) => {
 var _shellCache = null;
 function shellHtml() {
   if (_shellCache) return _shellCache;
-  if ('<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-B1sY41W0.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n') return _shellCache = '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-B1sY41W0.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n';
+  if ('<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-Dq9d05Fo.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n') return _shellCache = '<!doctype html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8" />\n    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n    <meta name="theme-color" content="#f4f1e8" media="(prefers-color-scheme: light)" />\n    <meta name="theme-color" content="#131110" media="(prefers-color-scheme: dark)" />\n    <meta\n      name="description"\n      content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links."\n    />\n    <!-- social:card -->\n    <meta property="og:type" content="website" />\n    <meta property="og:site_name" content="SlideAI" />\n    <meta property="og:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta property="og:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta property="og:image" content="/og-card.png" />\n    <meta property="og:image:width" content="1200" />\n    <meta property="og:image:height" content="630" />\n    <meta name="twitter:card" content="summary_large_image" />\n    <meta name="twitter:title" content="SlideAI \u2014 your idea, made slide-ready" />\n    <meta name="twitter:description" content="SlideAI turns one sentence into a designed, editable slide deck \u2014 with speaker notes, exports and share links." />\n    <meta name="twitter:image" content="/og-card.png" />\n    <!-- /social:card -->\n    <link rel="icon" type="image/svg+xml" href="/assets/slideai-logo-Dyo88wXf.svg" />\n    <link rel="preconnect" href="https://fonts.googleapis.com" />\n    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />\n    <link\n      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Fraunces:ital,opsz,wght@0,9..144,400..700;1,9..144,400..600&family=JetBrains+Mono:wght@500;600&display=swap"\n      rel="stylesheet"\n    />\n    <title>SlideAI \u2014 your idea, made slide-ready</title>\n    <script type="module" crossorigin src="/assets/index-Dq9d05Fo.js"></script>\n    <link rel="stylesheet" crossorigin href="/assets/index-OB_K7Afk.css">\n  </head>\n  <body>\n    <div id="root"></div>\n  </body>\n</html>\n';
   for (const candidate of ["dist/index.html", "index.html"]) {
     try {
       return _shellCache = import_node_fs.default.readFileSync(import_node_path.default.join(process.cwd(), candidate), "utf8");

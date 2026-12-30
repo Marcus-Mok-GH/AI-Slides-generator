@@ -195,6 +195,8 @@ function buildDocument({
   }
   .__footer-num { font-weight: 600; color: rgba(255,255,255,0.65); }
   .__footer-sep { opacity: 0.4; margin: 0 4px; }
+  /* Retired by retireObscuredFooter() when the slide's own text fills this band */
+  .__page-footer.is-retired { display: none; }
 
   /* Default .slide layer sits above hero image and decorations */
   .slide {
@@ -651,6 +653,52 @@ export function buildSlideDocument(slide, theme, opts = {}) {
     total: opts.total,
     deckTitle: opts.deckTitle,
   })
+}
+
+/**
+ * The host draws a page footer (deck title · n / total) in the bottom band of
+ * every slide. Some slides fill that band with their own text instead (a
+ * caption strip, a big section number…), so the host footer lands on top of
+ * it and both become unreadable. Measure real text line boxes and retire the
+ * host footer whenever slide content reaches into the footer's box.
+ *
+ * Self-contained on purpose: the Puppeteer exporter serialises this function
+ * and evaluates it inside the rendered page, so it must not close over module
+ * scope.
+ */
+export function retireObscuredFooter(doc) {
+  const HIDDEN = 'is-retired'
+  const footer =
+    doc && doc.body && doc.body.querySelector ? doc.body.querySelector('.__page-footer') : null
+  if (!footer) return false
+  footer.classList.remove(HIDDEN)
+  const zone = footer.getBoundingClientRect()
+  if (!zone || zone.width <= 0 || zone.height <= 0) return false
+  const content = doc.body.querySelector('.slide') || doc.body
+  const range = doc.createRange()
+  const walker = doc.createTreeWalker(content, 4) // NodeFilter.SHOW_TEXT
+  let node = walker.nextNode()
+  while (node) {
+    if (node.nodeValue && node.nodeValue.trim() && !footer.contains(node)) {
+      range.selectNodeContents(node)
+      const rects = range.getClientRects()
+      for (let i = 0; i < rects.length; i++) {
+        const r = rects[i]
+        if (r.width <= 0 || r.height <= 0) continue
+        if (
+          r.right > zone.left &&
+          r.left < zone.right &&
+          r.bottom > zone.top &&
+          r.top < zone.bottom
+        ) {
+          footer.classList.add(HIDDEN)
+          return true
+        }
+      }
+    }
+    node = walker.nextNode()
+  }
+  return false
 }
 
 export { buildDocument }

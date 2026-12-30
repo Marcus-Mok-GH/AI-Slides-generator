@@ -12,7 +12,7 @@
  * all come through — html2canvas could not parse the deck CSS at all.
  */
 
-import { buildSlideDocument } from './slideDocument.js'
+import { buildSlideDocument, retireObscuredFooter } from './slideDocument.js'
 import { slugify } from './deckName.js'
 
 const SLIDE_W = 1280
@@ -78,6 +78,9 @@ export async function renderSlideToPng(slide, theme, footerOpts = {}) {
   try {
     await waitForLoad(frame)
     await settle(frame)
+    // Same footer rule as the on-screen viewer: drop the host footer if the
+    // slide's own text reaches into it, so downloads match the stage.
+    retireObscuredFooter(frame.contentDocument)
 
     const img = new Image()
     img.src = snapshot(frame.contentDocument)

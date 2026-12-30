@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { buildSlideDocument } from '../lib/slideDocument.js'
+import { buildSlideDocument, retireObscuredFooter } from '../lib/slideDocument.js'
 
 /**
  * Renders an AI-generated slide (slide.html + slide.css) inside a sandboxed
@@ -39,9 +39,20 @@ export default function HtmlSlide({ slide, theme, index, total, deckTitle }) {
     }
   }, [docHtml])
 
+  // The host footer must not sit on top of the slide's own bottom-band text.
+  // Layout is only measurable once the frame has loaded, so check there and
+  // again after web fonts settle (different metrics can move text into it).
+  const handleFrameLoad = () => {
+    const doc = iframeRef.current?.contentDocument
+    if (!doc) return
+    retireObscuredFooter(doc)
+    doc.fonts?.ready?.then(() => retireObscuredFooter(doc)).catch(() => {})
+  }
+
   return (
     <iframe
       ref={iframeRef}
+      onLoad={handleFrameLoad}
       title={slide?.title || 'Slide'}
       className="html-slide-frame"
       sandbox="allow-same-origin"
