@@ -413,6 +413,10 @@ export function SampleDeckCard({ onOpen }) {
   )
 }
 
+// Match LandingPage MIN_PREVIEW_CHARS and server DEMO_MIN_PROMPT so short
+// briefs never spend a preview.
+const MIN_PREVIEW_CHARS = 12
+
 /**
  * Full-screen, keyboard-navigable view of the sample decks. The speaker notes
  * are the part of the product a screenshot can never show, so they are one
@@ -431,6 +435,9 @@ export function SampleDeckViewer({
   // Why these decks instead of the caller's own. Sits under the header so it
   // survives short windows, where the footer note is hidden.
   banner = '',
+  brief = '',
+  onRebuild = null,
+  rebuildLabel = 'Rebuild my preview',
 }) {
   const [deckIndex, setDeckIndex] = useState(() => {
     const i = Number(initialDeck) || 0
@@ -438,6 +445,15 @@ export function SampleDeckViewer({
   })
   const [index, setIndex] = useState(0)
   const [notesOpen, setNotesOpen] = useState(false)
+  const [editedBrief, setEditedBrief] = useState(brief)
+  const [briefEdited, setBriefEdited] = useState(false)
+  const trimmedBrief = editedBrief.trim()
+  const briefTooShort = trimmedBrief.length < MIN_PREVIEW_CHARS
+
+  useEffect(() => {
+    setEditedBrief(brief)
+    setBriefEdited(false)
+  }, [brief])
   // Full-screen present mode, the same one the shared page and the studio
   // use. A visitor judging the product answers "will this look good on a
   // projector?" before they will make an account, so the preview has to let
@@ -501,7 +517,7 @@ export function SampleDeckViewer({
 
   return (
     <div
-      className={`sample-viewer ${notesOpen ? 'has-notes' : ''}`}
+      className={`sample-viewer ${notesOpen ? 'has-notes' : ''} ${onRebuild ? 'has-rebuild' : ''}`}
       role="dialog"
       aria-modal="true"
       aria-label="Sample deck"
@@ -564,6 +580,43 @@ export function SampleDeckViewer({
       ) : null}
 
       <div className="sample-viewer-foot">
+        {onRebuild ? (
+          <div className="sample-rebuild">
+            <label className="sample-rebuild-label" htmlFor="sample-preview-brief">
+              Want a different angle?
+            </label>
+            <div className="sample-rebuild-row">
+              <textarea
+                id="sample-preview-brief"
+                className="sample-rebuild-brief"
+                rows={2}
+                value={editedBrief}
+                onChange={(e) => {
+                  setEditedBrief(e.target.value)
+                  setBriefEdited(true)
+                }}
+                // Keep typing and cursor movement in the brief while Escape still closes.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Escape') e.stopPropagation()
+                }}
+                aria-describedby={briefEdited && briefTooShort ? 'sample-brief-nudge' : undefined}
+              />
+              <button
+                type="button"
+                className="sample-rebuild-btn"
+                disabled={briefTooShort}
+                onClick={() => onRebuild(trimmedBrief)}
+              >
+                {rebuildLabel}
+              </button>
+            </div>
+            {briefEdited && briefTooShort ? (
+              <p className="sample-rebuild-nudge" id="sample-brief-nudge" role="status">
+                Add a little more — who is it for?
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <div className="sample-viewer-nav">
           <button
             type="button"
@@ -611,11 +664,12 @@ export function SampleDeckViewer({
 
         {/* The deck on screen doubles as the visitor's first prompt: carrying
             it into sign-up means they land on a filled-in brief instead of an
-            empty box, and the deck they just liked is the one they build. */}
+            empty box. For their own preview, keep edits even when they choose
+            to sign up before rebuilding. */}
         <button
           type="button"
           className="sample-viewer-cta"
-          onClick={() => onSignIn?.(deck.prompt)}
+          onClick={() => onSignIn?.(onRebuild ? trimmedBrief : deck.prompt)}
         >
           {ctaLabel}
         </button>

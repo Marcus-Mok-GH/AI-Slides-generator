@@ -79,6 +79,7 @@ function WritingCard({ title, index, theme }) {
 }
 
 export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
+  const [brief, setBrief] = useState(prompt)
   const [state, setState] = useState('building') // building | error | refused | ready
   const [error, setError] = useState('')
   // The server's explanation when the preview was refused rather than broken.
@@ -101,6 +102,10 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
   // page unscrollable after closing.
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+
+  useEffect(() => {
+    setBrief(prompt)
+  }, [prompt])
 
   // The overlay owns the page while it is up; once the deck is ready the
   // viewer swaps in and takes the same lock over.
@@ -131,7 +136,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
       window.setTimeout(() => setStage(3), 24000),
     ]
     return () => timers.forEach((id) => window.clearTimeout(id))
-  }, [state, attempt])
+  }, [state, brief, attempt])
 
   useEffect(() => {
     let alive = true
@@ -145,7 +150,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
 
     ;(async () => {
       try {
-        const built = await buildDemoDeck(prompt, {
+        const built = await buildDemoDeck(brief, {
           onMeta: (nextMeta) => {
             if (alive) setMeta(nextMeta)
           },
@@ -174,7 +179,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
         if (!built?.slides?.length) throw new Error('The preview came back empty.')
         // Carry the brief onto the deck so the viewer's CTA can hand it to
         // sign-up unchanged.
-        const preview = { ...built, prompt }
+        const preview = { ...built, prompt: brief }
         // The account form is a full page load away. Keep their own slides in
         // the tab so that screen shows the deck they just watched instead of
         // falling back to a stranger's sample deck.
@@ -196,7 +201,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     return () => {
       alive = false
     }
-  }, [prompt, attempt])
+  }, [brief, attempt])
 
   // A partial can arrive for a field the model has opened but not yet filled,
   // so an empty title must never replace the shimmer with a blank card.
@@ -227,7 +232,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
         banner={refusal || REFUSAL_NOTE}
         initialDeck={0}
         onClose={onClose}
-        onSignIn={() => onSignUp?.(prompt)}
+        onSignIn={() => onSignUp?.(brief)}
       />
     )
   }
@@ -236,12 +241,18 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
     return (
       <SampleDeckViewer
         decks={[deck]}
+        brief={brief}
+        onRebuild={(next) => {
+          setBrief(next)
+          // A visitor can want another take without changing the brief.
+          if (next === brief) setAttempt((n) => n + 1)
+        }}
         tag="Your preview"
         ctaLabel="Keep these slides — free"
         note="These three slides are yours. Creating an account saves them to your deck library exactly as they are — no rebuild, no second wait."
         initialDeck={0}
         onClose={onClose}
-        onSignIn={() => onSignUp?.(prompt)}
+        onSignIn={(next = brief) => onSignUp?.(next)}
       />
     )
   }
@@ -275,7 +286,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
         <h2 className="demo-title">
           {state === 'error' ? 'That preview didn’t build.' : 'Building your first three slides.'}
         </h2>
-        <blockquote className="demo-brief">{prompt}</blockquote>
+        <blockquote className="demo-brief">{brief}</blockquote>
 
         {state === 'error' ? (
           <>
@@ -291,7 +302,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
               <button
                 type="button"
                 className="demo-btn"
-                onClick={() => onSignUp?.(prompt)}
+                onClick={() => onSignUp?.(brief)}
               >
                 Create a free account
               </button>
@@ -340,7 +351,7 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
               <button
                 type="button"
                 className="demo-btn demo-btn--quiet"
-                onClick={() => onSignUp?.(prompt)}
+                onClick={() => onSignUp?.(brief)}
               >
                 Skip the wait — create a free account
               </button>
