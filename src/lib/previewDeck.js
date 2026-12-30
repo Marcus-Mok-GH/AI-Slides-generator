@@ -18,6 +18,14 @@
 const PREVIEW_KEY = 'slideai:previewDeck'
 /** Sign-up said: this preview becomes the new account's first deck. */
 const CLAIM_KEY = 'slideai:previewToAccount'
+/**
+ * A preview is only honest while it is the deck the visitor just watched.
+ * sessionStorage can outlive that moment — a restored tab, a crash recovery —
+ * and a stored deck from an earlier visit would then be presented as "Your
+ * preview" and adopted over a brief the visitor chose today. Anything older
+ * than this is treated as if no preview exists.
+ */
+const PREVIEW_MAX_AGE_MS = 6 * 60 * 60 * 1000
 
 /** Copy just what buildSlideDocument reads; anything unrenderable is dropped. */
 function cleanSlide(slide) {
@@ -47,6 +55,8 @@ function cleanDeck(deck) {
     prompt: typeof deck.prompt === 'string' ? deck.prompt : '',
     theme: deck.theme || null,
     slides,
+    // Storage bookkeeping, stripped again before any caller sees the deck.
+    savedAt: Date.now(),
   }
 }
 
@@ -70,11 +80,22 @@ export function readPreviewDeck() {
     return null
   }
   if (!raw) return null
+  let deck = null
   try {
-    return cleanDeck(JSON.parse(raw))
+    deck = JSON.parse(raw)
   } catch {
     return null
   }
+  // A deck with no readable stamp cannot prove it is this visit's build, so it
+  // is treated the same way as an expired one.
+  const savedAt = Number(deck?.savedAt)
+  if (!Number.isFinite(savedAt) || Date.now() - savedAt > PREVIEW_MAX_AGE_MS) {
+    return null
+  }
+  const clean = cleanDeck(deck)
+  if (!clean) return null
+  delete clean.savedAt
+  return clean
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildDemoDeck } from '../lib/api.js'
-import { savePreviewDeck } from '../lib/previewDeck.js'
+import { clearPreviewDeck, savePreviewDeck } from '../lib/previewDeck.js'
 import { SAMPLE_DECKS, SampleDeckViewer, SlideCanvas } from './SampleDeck.jsx'
 import './DemoDeckBuild.css'
 
@@ -140,6 +140,12 @@ export default function DemoDeckBuild({ prompt, onClose, onSignUp }) {
 
   useEffect(() => {
     let alive = true
+    // Every attempt starts from a clean slate: a deck stored by an earlier
+    // attempt (or an earlier visit) must never survive to the account form as
+    // "Your preview" — if this build is refused or fails, the sign-up page
+    // falls back to the queued brief instead of presenting slides the visitor
+    // did not just watch being written.
+    clearPreviewDeck()
     setState('building')
     setError('')
     setDeck(null)
