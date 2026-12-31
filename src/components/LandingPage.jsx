@@ -247,6 +247,24 @@ export default function LandingPage() {
     setShowSample(true)
   }
 
+  // The sample viewer's "Make one like this — free" is the highest-intent
+  // click on the page: the visitor has just read a full deck. It used to hand
+  // them straight to the account form, so the one moment the promise of a free
+  // preview mattered most ended in a sign-up wall. Build the hero's three-slide
+  // free preview of the same brief instead; the preview's own CTA creates the
+  // account once they have seen their slides.
+  function previewFromSample(prompt) {
+    setShowSample(false)
+    const own = idea.trim()
+    const brief = (own.length >= MIN_PREVIEW_CHARS ? own : prompt || '').trim()
+    if (brief.length >= MIN_PREVIEW_CHARS) {
+      setDemoPrompt(brief)
+      return
+    }
+    // Nothing usable to preview: keep the old handoff.
+    startWithIdea(brief)
+  }
+
   return (
     <div className="lp">
       <header className="lp-nav">
@@ -593,16 +611,7 @@ export default function LandingPage() {
         <SampleDeckViewer
           initialDeck={sampleDeck}
           onClose={() => setShowSample(false)}
-          onSignIn={(prompt) => {
-            // "Make one like this" has to produce something. Closing the
-            // overlay and leaving the visitor on the same page made the most
-            // convincing moment on the site a dead end; continue into sign-up
-            // with whatever idea they already typed waiting in the composer.
-            // With nothing typed, the deck they just read becomes the brief,
-            // so they start from a filled-in prompt rather than an empty box.
-            setShowSample(false)
-            startWithIdea(idea.trim() ? idea : prompt || '')
-          }}
+          onSignIn={(prompt) => previewFromSample(prompt)}
         />
       ) : null}
     </div>

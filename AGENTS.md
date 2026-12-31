@@ -107,6 +107,13 @@ AI Slides Generator - React 18 + Vite 5 frontend with Node 20 + Express 5 backen
   the finished deck to `SampleDeckViewer` (`decks` / `tag` / `ctaLabel` / `note`
   props). Every failure falls back to the old handoff: the brief stays queued and
   sign-up auto-builds the full deck. Nothing is saved, so a preview has no id.
+- **Sample viewer CTA previews too**: the landing page's sample-deck viewer
+  (`Make one like this — free`) used to hand the visitor straight to `/login`
+  and the account form. `LandingPage`'s `previewFromSample` now launches the
+  same free three-slide preview the hero uses, with the sample deck's brief
+  (or the visitor's own typed idea when it is long enough). The preview's own
+  `Keep these slides — free` CTA is what creates the account; a visitor with
+  no usable brief still falls back to `startWithIdea`.
 - **Streaming preview**: the overlay spends the preview on
   `POST /api/demo/deck/stream` (same caps, same three slides, JSON refusals still
   sent before the stream opens) so `streamGenerateDeck` writes each slide out the
