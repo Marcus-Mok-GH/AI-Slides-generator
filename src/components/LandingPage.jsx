@@ -208,6 +208,7 @@ export default function LandingPage() {
   const activity = useDeckActivity()
   const galleryDecks = useGalleryDecks()
   const ideaRef = useRef(null)
+  const promptRef = useRef(null)
   // Empty means no nudge; otherwise it holds the sentence shown in the foot.
   const [ideaNudge, setIdeaNudge] = useState('')
 
@@ -240,6 +241,26 @@ export default function LandingPage() {
     // before; a failed preview falls back to the sign-up handoff inside the
     // overlay.
     setDemoPrompt(brief)
+  }
+
+  // The nav's primary action. It used to send a first-time visitor straight to
+  // the account form, before they had seen a single slide — the exact wall the
+  // free preview exists to remove. Send them to the composer instead, where
+  // their own brief buys three free slides with no account. An account is only
+  // asked for after their slides are on screen.
+  function startFree() {
+    const brief = idea.trim()
+    if (brief.length >= MIN_PREVIEW_CHARS) {
+      setDemoPrompt(brief)
+      return
+    }
+    setIdeaNudge(brief ? SHORT_BRIEF_NUDGE : EMPTY_BRIEF_NUDGE)
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    promptRef.current?.scrollIntoView({
+      behavior: reduced ? 'auto' : 'smooth',
+      block: 'center',
+    })
+    ideaRef.current?.focus({ preventScroll: true })
   }
 
   function openSample(deckIndex = 0) {
@@ -298,7 +319,7 @@ export default function LandingPage() {
             <button
               type="button"
               className="lp-btn lp-btn--primary lp-btn--sm"
-              onClick={() => startWithIdea('')}
+              onClick={startFree}
             >
               Start free
             </button>
@@ -362,7 +383,7 @@ export default function LandingPage() {
             </button>
           </div>
 
-          <form className="lp-prompt" onSubmit={onSubmit}>
+          <form className="lp-prompt" ref={promptRef} onSubmit={onSubmit}>
             <div className="lp-prompt-head">
               <span className="lp-prompt-kicker">Start here</span>
               <h2 className="lp-prompt-title">What are you presenting?</h2>
